@@ -11,6 +11,8 @@ SOURCE = Path(__file__).resolve().parent
 MODELS = json.loads((SOURCE.parent / "models.json").read_text())
 HOME = Path.home()
 NOTICE = "~/.config/coding-harness/agents에서 생성한 파일이다. 원본을 고친 뒤 install.sh를 다시 실행한다."
+# agy 커스텀 서브에이전트 frontmatter의 model은 모델 ID가 아니라 등급 키워드만 받는다.
+AGY_SUBAGENT_MODELS = {"mini": "flash_lite", "light": "flash", "standard": "pro", "top": "pro"}
 
 
 def quoted(text):
@@ -48,7 +50,18 @@ def opencode(name, description, settings, body):
     return HOME / ".config/opencode/agents" / f"{name}.md", "\n".join(lines + ["---", "", body])
 
 
-RENDERERS = {"claude": (claude, ".claude"), "codex": (codex, ".codex"), "opencode": (opencode, ".config/opencode")}
+def agy(name, description, settings, body):
+    lines = ["---", f"# {NOTICE}", f"name: {name}", f"description: {quoted(description)}",
+             "subagent: true", "mainAgent: false"]
+    if "model" in settings:
+        lines.append(f"model: {settings['model']}")
+    if "tools" in settings:
+        lines.append(f"tools: {quoted(settings['tools'])}")
+    return HOME / ".gemini/config/agents" / f"{name}.md", "\n".join(lines + ["---", "", body])
+
+
+RENDERERS = {"claude": (claude, ".claude"), "codex": (codex, ".codex"),
+             "opencode": (opencode, ".config/opencode"), "agy": (agy, ".gemini/antigravity-cli")}
 
 
 def settings_for(name, agent, cli):
@@ -57,7 +70,12 @@ def settings_for(name, agent, cli):
     if tier is not None:
         if tier not in MODELS.get(cli, {}):
             raise ValueError(f"{name}: models.json에 {cli}의 {tier} 등급이 없습니다")
-        settings.update(MODELS[cli][tier])
+        if cli == "agy":
+            if tier not in AGY_SUBAGENT_MODELS:
+                raise ValueError(f"{name}: agy 서브에이전트 모델 매핑에 {tier} 등급이 없습니다")
+            settings["model"] = AGY_SUBAGENT_MODELS[tier]
+        else:
+            settings.update(MODELS[cli][tier])
     return settings
 
 

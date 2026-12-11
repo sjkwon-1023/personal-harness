@@ -14,6 +14,8 @@
     "light": { "model": "opencode-go/deepseek-v4.1-flash", "effort": "high" }
   },
   "agy": {
-    "standard": { "model": "gemini-3.8-flash-medium" }
+    "light": { "model": "gemini-4-hydrogen-high" },
+    "standard": { "model": "gemini-4-neon-xhigh" },
+    "top": { "model": "gemini-4-carbon-high" }
   }
 }
