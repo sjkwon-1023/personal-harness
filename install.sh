@@ -133,6 +133,9 @@ fi
 if [ -d "$HOME/.gemini/antigravity-cli" ]; then
 	link "$HARNESS/AGENTS.md" "$HOME/.gemini/GEMINI.md"
 	link_skills skills "$HOME/.gemini/antigravity-cli/skills"
+	for rule in "$REPO"/agy/rules/*.md; do
+		link "$HARNESS/agy/rules/$(basename "$rule")" "$HOME/.gemini/config/rules/$(basename "$rule")"
+	done
 fi
 link_skills skills "$HOME/.agents/skills"
 

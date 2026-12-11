@@ -12,6 +12,9 @@
       "permission": {
         "edit": "deny"
       }
+    },
+    "agy": {
+      "tools": ["read_file", "run_command", "manage_task"]
     }
   }
 }
