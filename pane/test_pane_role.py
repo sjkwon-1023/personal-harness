@@ -193,6 +193,15 @@ class PaneTests(unittest.TestCase):
                     if cli == "agy":
                         self.assertIn("--prompt-interactive", command)
                         self.assertEqual("accept-edits" in command, role == "worker")
+                        settings = json.loads(command[command.index("--settings") + 1])
+                        permissions = settings["permissions"]
+                        self.assertIn(f"command(python3 {request['helper']} ack)", permissions["allow"])
+                        self.assertIn(f"unsandboxed(python3 {request['helper']} finish)", permissions["allow"])
+                        if role == "worker":
+                            self.assertNotIn("deny", permissions)
+                        else:
+                            self.assertIn(f"write_file({request['output_dir']})", permissions["allow"])
+                            self.assertEqual(permissions["deny"], [f"write_file({request['workdir']})"])
                     if cli == "claude":
                         self.assertNotIn("Agent", command[command.index("--tools") + 1].split(","))
 
@@ -232,7 +241,10 @@ class PaneTests(unittest.TestCase):
     def test_tier_resolves_from_models_json_and_unknown_tier_fails(self):
         top = pane.MODELS["codex"]["top"]
         self.assertEqual(pane.model_selection("codex:top"), ("codex", top["model"], top.get("effort")))
-        for spec in ("codex:huge", "agy:top"):
+        for tier in ("light", "standard", "top"):
+            expected = pane.MODELS["agy"][tier]
+            self.assertEqual(pane.model_selection(f"agy:{tier}"), ("agy", expected["model"], expected.get("effort")))
+        for spec in ("codex:huge", "agy:mini"):
             with self.subTest(spec=spec), self.assertRaises(ValueError):
                 pane.model_selection(spec)
 
@@ -256,7 +268,13 @@ class PaneTests(unittest.TestCase):
             _, environment = pane.launch_command(request)
         agent = json.loads(environment["OPENCODE_CONFIG_CONTENT"])["agent"]["chunk-worker"]
         self.assertEqual(agent["variant"], "max")
-        self.args.model, self.args.cli, self.args.output_dir = "custom-model", "agy", self.root / "output-agy"
+        self.args.model, self.args.cli, self.args.output_dir = "custom-model", "agy", self.root / "output-agy-xhigh"
+        self.args.effort = "xhigh"
+        request, _ = self.prepare()
+        with patch.object(pane, "binary", side_effect=lambda name: name):
+            command, _ = pane.launch_command(request)
+            self.assertEqual(command[command.index("--effort") + 1], "xhigh")
+        self.args.effort, self.args.output_dir = "minimal", self.root / "output-agy-invalid"
         with self.assertRaises(ValueError):
             pane.prepare(self.args)
         self.assertFalse(self.args.output_dir.exists())

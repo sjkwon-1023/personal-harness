@@ -16,7 +16,8 @@ import uuid
 
 MODELS = json.loads((Path(__file__).resolve().parents[1] / "models.json").read_text())
 CLIS = ("claude", "codex", "opencode", "agy")
-EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "agy": ("low", "medium", "high")}
+EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"),
+           "agy": ("none", "low", "medium", "high", "xhigh", "max")}
 TERMINAL = {"reported", "failed", "closed"}
 ROLE_FILES = {"worker": "implementer.md", "plan": "planner.md", "research": "researcher.md",
               "plan-review": "reviewer.md", "review": "reviewer.md"}
@@ -235,8 +236,17 @@ def launch_command(request):
             command.extend(["--effort", effort])
         command.extend(["--", prompt])
     elif cli == "agy":
+        # ack는 sandbox 안에서, finish(mast send)는 sandbox 밖에서 자동 허용하고,
+        # 읽기 전용 역할은 --add-dir로 추가한 workdir에 대한 파일 쓰기를 거부한다.
+        allow = [f"command(python3 {request['helper']} ack)",
+                 f"unsandboxed(python3 {request['helper']} finish)"]
+        permissions = {"allow": allow}
+        if not worker:
+            allow.append(f"write_file({request['output_dir']})")
+            permissions["deny"] = [f"write_file({request['workdir']})"]
         command = [binary("agy"), "--model", request["model_id"],
-                   "--add-dir", request["output_dir"] if worker else request["workdir"]]
+                   "--add-dir", request["output_dir"] if worker else request["workdir"],
+                   "--settings", json.dumps({"permissions": permissions}, ensure_ascii=False)]
         if worker:
             command.extend(["--mode", "accept-edits"])
         if effort:
@@ -334,7 +344,7 @@ def main():
     p.add_argument("--role", choices=["plan", "plan-review", "research", "review", "worker"], required=True)
     p.add_argument("--model", required=True, help="<cli>:<등급>(models.json) 또는 --cli와 함께 쓰는 정확한 모델 ID")
     p.add_argument("--cli", choices=CLIS)
-    p.add_argument("--effort", choices=["minimal", "low", "medium", "high", "xhigh", "max"])
+    p.add_argument("--effort", choices=["none", "minimal", "low", "medium", "high", "xhigh", "max"])
     p.add_argument("--target-tab", required=True)
     for name in ["workdir", "brief", "output-dir"]:
         p.add_argument("--" + name, type=Path, required=True)
