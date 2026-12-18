@@ -240,6 +240,7 @@ def launch_command(request):
         # 읽기 전용 역할은 --add-dir로 추가한 workdir에 대한 파일 쓰기를 거부한다.
         # agy CLI는 상위 폴더 trust를 상속하지 않으므로 세션 전용 --settings로 작업 경로를 신뢰한다.
         allow = [f"command(python3 {request['helper']} ack)",
+                 f"command(python3 {request['helper']} finish)",
                  f"unsandboxed(python3 {request['helper']} finish)"]
         permissions = {"allow": allow}
         if not worker:

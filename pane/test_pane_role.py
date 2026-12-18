@@ -196,6 +196,7 @@ class PaneTests(unittest.TestCase):
                         settings = json.loads(command[command.index("--settings") + 1])
                         permissions = settings["permissions"]
                         self.assertIn(f"command(python3 {request['helper']} ack)", permissions["allow"])
+                        self.assertIn(f"command(python3 {request['helper']} finish)", permissions["allow"])
                         self.assertIn(f"unsandboxed(python3 {request['helper']} finish)", permissions["allow"])
                         if role == "worker":
                             self.assertNotIn("deny", permissions)
