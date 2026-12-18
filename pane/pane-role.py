@@ -238,15 +238,19 @@ def launch_command(request):
     elif cli == "agy":
         # ack는 sandbox 안에서, finish(mast send)는 sandbox 밖에서 자동 허용하고,
         # 읽기 전용 역할은 --add-dir로 추가한 workdir에 대한 파일 쓰기를 거부한다.
+        # agy CLI는 상위 폴더 trust를 상속하지 않으므로 세션 전용 --settings로 작업 경로를 신뢰한다.
         allow = [f"command(python3 {request['helper']} ack)",
                  f"unsandboxed(python3 {request['helper']} finish)"]
         permissions = {"allow": allow}
         if not worker:
             allow.append(f"write_file({request['output_dir']})")
             permissions["deny"] = [f"write_file({request['workdir']})"]
+        added_dir = request["output_dir"] if worker else request["workdir"]
+        settings = {"permissions": permissions,
+                    "trustedWorkspaces": list(dict.fromkeys((cwd, added_dir)))}
         command = [binary("agy"), "--model", request["model_id"],
-                   "--add-dir", request["output_dir"] if worker else request["workdir"],
-                   "--settings", json.dumps({"permissions": permissions}, ensure_ascii=False)]
+                   "--add-dir", added_dir,
+                   "--settings", json.dumps(settings, ensure_ascii=False)]
         if worker:
             command.extend(["--mode", "accept-edits"])
         if effort:

@@ -15,7 +15,7 @@ dispatch-plan, review-plan, peer-review가 다른 pane의 외부 모델에게 �
 ## 요청 보내기
 
 실행 기록은 작업 레포의 `.bare/harness-runs/<task-id>/`에 둔다. `mast id`, `mast ls`로 대상 pane ID를 확인하고 요청을 만든 뒤 보낸다.
-Codex가 결과 디렉터리를 cwd로 쓰는 역할은 helper가 세션 동안만 `~/.codex/config.toml`에 trust 항목을 넣고 종료 시 지운다.
+Codex가 결과 디렉터리를 cwd로 쓰는 역할은 helper가 세션 동안만 `~/.codex/config.toml`에 trust 항목을 넣고 종료 시 지운다. Antigravity CLI(`agy`)는 세션 전용 `--settings`의 `trustedWorkspaces`로 작업·결과 디렉터리를 신뢰한다.
 
 ```bash
 H=~/.config/coding-harness/pane/pane-role.py
