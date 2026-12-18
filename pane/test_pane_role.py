@@ -196,12 +196,15 @@ class PaneTests(unittest.TestCase):
                         settings = json.loads(command[command.index("--settings") + 1])
                         permissions = settings["permissions"]
                         self.assertIn(f"command(python3 {request['helper']} ack)", permissions["allow"])
+                        self.assertIn(f"command(python3 {request['helper']} finish)", permissions["allow"])
                         self.assertIn(f"unsandboxed(python3 {request['helper']} finish)", permissions["allow"])
                         if role == "worker":
                             self.assertNotIn("deny", permissions)
+                            self.assertEqual(settings["trustedWorkspaces"], [request["workdir"], request["output_dir"]])
                         else:
                             self.assertIn(f"write_file({request['output_dir']})", permissions["allow"])
                             self.assertEqual(permissions["deny"], [f"write_file({request['workdir']})"])
+                            self.assertEqual(settings["trustedWorkspaces"], [request["output_dir"], request["workdir"]])
                     if cli == "claude":
                         self.assertNotIn("Agent", command[command.index("--tools") + 1].split(","))
 
