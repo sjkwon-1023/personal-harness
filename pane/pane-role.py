@@ -190,6 +190,7 @@ def launch_command(request):
     cli = request["cli"]
     worker = request["role"] == "worker"
     cwd = request["workdir"] if worker else request["output_dir"]
+    added_dir = request["output_dir"] if worker else request["workdir"]
     effort = request.get("effort")
     if cli == "opencode":
         config = json.loads(environment.get("OPENCODE_CONFIG_CONTENT", "{}"))
@@ -206,7 +207,6 @@ def launch_command(request):
             "*": "ask", request["output_dir"] + "/*": "allow",
             str(Path(request["protocol"]).parent) + "/*": "allow"}
         if not worker:
-            agent["permission"]["edit"] = {"*": "deny", request["output_dir"] + "/*": "allow"}
             agent["permission"]["bash"]["*"] = "ask"
         config["model"] = config["small_model"] = request["model_id"]
         # OpenCode v2 TUI는 --model/--agent를 받지 않으므로 기본 에이전트로 지정한다.
@@ -221,32 +221,23 @@ def launch_command(request):
         command = [binary("codex"), "--model", request["model_id"], "--cd", cwd,
                    "--sandbox", "workspace-write", "-c", "features.multi_agent=false",
                    "-c", "notify=[]"]
-        if worker:
-            command.extend(["--add-dir", request["output_dir"]])
+        command.extend(["--add-dir", added_dir])
         if effort:
             command.extend(["-c", "model_reasoning_effort=" + json.dumps(effort)])
         command.append(prompt)
     elif cli == "claude":
         command = [binary("claude"), "--model", request["model_id"],
                    "--tools", "Bash,Read,Write,Edit,Grep,Glob,WebSearch,WebFetch"]
-        if not worker:
-            command.extend(["--add-dir", request["workdir"]])
-        else:
-            command.extend(["--add-dir", request["output_dir"]])
+        command.extend(["--add-dir", added_dir])
         if effort:
             command.extend(["--effort", effort])
         command.extend(["--", prompt])
     elif cli == "agy":
-        # ack·finish 명령을 자동 허용하고,
-        # 읽기 전용 역할은 --add-dir로 추가한 workdir에 대한 파일 쓰기를 거부한다.
-        # agy CLI는 상위 폴더 trust를 상속하지 않으므로 세션 전용 --settings로 작업 경로를 신뢰한다.
         allow = [f"command(python3 {request['helper']} ack)",
                  f"command(python3 {request['helper']} finish)"]
         permissions = {"allow": allow}
         if not worker:
             allow.append(f"write_file({request['output_dir']})")
-            permissions["deny"] = [f"write_file({request['workdir']})"]
-        added_dir = request["output_dir"] if worker else request["workdir"]
         settings = {"permissions": permissions,
                     "trustedWorkspaces": list(dict.fromkeys((cwd, added_dir)))}
         command = [binary("agy"), "--model", request["model_id"],

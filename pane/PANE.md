@@ -19,7 +19,7 @@ dispatch-plan, review-plan, peer-review가 다른 pane의 외부 모델에게 �
 실행 기록은 변경 검토·코드 해시·커밋에서 제외한다. 단계별 결과 폴더는 `prepare`가 만든다.
 
 `mast id`, `mast ls`로 대상 pane ID를 확인하고 요청을 만든 뒤 보낸다.
-Codex가 결과 디렉터리를 cwd로 쓰는 역할은 helper가 세션 동안만 `~/.codex/config.toml`에 trust 항목을 넣고 종료 시 지운다. Antigravity CLI(`agy`)는 세션 전용 `--settings`의 `trustedWorkspaces`로 작업·결과 디렉터리를 신뢰한다.
+Codex가 결과 디렉터리를 cwd로 쓰는 역할은 helper가 세션 동안만 `~/.codex/config.toml`에 trust 항목을 넣고 종료 시 지운다. 계획·검수 역할은 역할 지침에 따라 프로젝트 코드를 수정하지 않는다. helper는 프로젝트 파일 쓰기를 별도로 차단하지 않는다.
 
 ```bash
 H=~/.config/coding-harness/pane/pane-role.py
