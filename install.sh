@@ -157,12 +157,18 @@ if status_line is None:
     config["statusLine"] = status_line
 if isinstance(status_line, dict):
     command = status_line.get("command")
+    default_command = "python3 $HOME/.config/coding-harness/agy/statusline.py"
+    legacy_script = path.with_name("statusline.py")
     if not isinstance(command, str) or not command.strip():
         status_line["type"] = "command"
-        status_line["command"] = "python3 $HOME/.config/coding-harness/agy/statusline.py"
+        status_line["command"] = default_command
         status_line["enabled"] = True
         status_line["stack_with_default"] = True
         changes.append("statusLine")
+    elif command.strip() in (f"python3 {legacy_script}", "python3 $HOME/.gemini/antigravity-cli/statusline.py",
+                              "python3 ~/.gemini/antigravity-cli/statusline.py") and not legacy_script.exists():
+        status_line["command"] = default_command
+        changes.append("statusLine.command")
 else:
     print(f"건너뜀: {path}의 statusLine이 객체가 아니어서 상태줄을 설정하지 않았습니다.", file=sys.stderr)
 

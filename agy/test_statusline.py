@@ -213,6 +213,27 @@ class InstallAgySettingsTests(unittest.TestCase):
             second = self.run_install(home)
             self.assertNotIn(str(settings_path), second.stdout)
 
+    def test_migrates_only_missing_legacy_statusline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            directory = home / ".gemini" / "antigravity-cli"
+            directory.mkdir(parents=True)
+            script = directory / "statusline.py"
+            settings = directory / "settings.json"
+            original = {"command": f"python3 {script}", "enabled": False, "stack_with_default": False}
+            settings.write_text(json.dumps({"statusLine": original}))
+            script.touch()
+            self.run_install(home)
+            self.assertEqual(json.loads(settings.read_text())["statusLine"], original)
+
+            script.unlink()
+            self.run_install(home)
+            expected = dict(original, command="python3 $HOME/.config/coding-harness/agy/statusline.py")
+            self.assertEqual(json.loads(settings.read_text())["statusLine"], expected)
+            migrated = settings.read_bytes()
+            self.run_install(home)
+            self.assertEqual(settings.read_bytes(), migrated)
+
     def test_preserves_custom_usage_indicators_and_statusline_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp).resolve()
