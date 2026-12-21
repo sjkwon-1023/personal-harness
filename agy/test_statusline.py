@@ -195,8 +195,6 @@ class InstallAgySettingsTests(unittest.TestCase):
                     "command(git status)",
                     f"command(python3 {helper} finish)",
                     f"command(python3 {helper} ack)",
-                    f"unsandboxed(python3 {helper} ack)",
-                    f"unsandboxed(python3 {helper} finish)",
                 ],
             )
             self.assertEqual(merged["usageIndicators"], ["context", "quota", "reset"])
@@ -236,7 +234,7 @@ class InstallAgySettingsTests(unittest.TestCase):
             merged = json.loads(settings_path.read_text())
             self.assertEqual(merged["usageIndicators"], ["context"])
             self.assertEqual(merged["statusLine"], initial["statusLine"])
-            self.assertEqual(len(merged["permissions"]["allow"]), 4)
+            self.assertEqual(len(merged["permissions"]["allow"]), 2)
 
     def test_skips_invalid_json_without_overwriting(self):
         with tempfile.TemporaryDirectory() as tmp:
