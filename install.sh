@@ -104,6 +104,80 @@ if missing:
 PY
 }
 
+# Antigravity CLI 기존 사용자 설정을 보존하면서 위임 helper 권한·사용량 표시·상태줄 기본값을 병합한다.
+sync_agy_settings() {
+	python3 - "$REPO/pane/pane-role.py" "$HOME/.gemini/antigravity-cli/settings.json" <<'PY'
+import json
+import shutil
+import sys
+from pathlib import Path
+
+helper, path = sys.argv[1], Path(sys.argv[2])
+try:
+    config = json.loads(path.read_text()) if path.is_file() else {}
+except json.JSONDecodeError:
+    config = None
+if not isinstance(config, dict):
+    print(f"건너뜀: {path}을(를) 자동으로 고칠 수 없습니다(JSON 형식을 확인하세요).", file=sys.stderr)
+    sys.exit(0)
+
+changes = []
+
+allow_rules = [
+    f"command(python3 {helper} ack)",
+    f"unsandboxed(python3 {helper} ack)",
+    f"command(python3 {helper} finish)",
+    f"unsandboxed(python3 {helper} finish)",
+]
+permissions = config.get("permissions")
+if permissions is None:
+    permissions = {}
+    config["permissions"] = permissions
+if isinstance(permissions, dict):
+    allow = permissions.get("allow")
+    if allow is None:
+        allow = []
+        permissions["allow"] = allow
+    if isinstance(allow, list):
+        missing = [rule for rule in allow_rules if rule not in allow]
+        if missing:
+            allow.extend(missing)
+            changes.append("permissions.allow")
+    else:
+        print(f"건너뜀: {path}의 permissions.allow가 배열이 아니어서 권한 규칙을 추가하지 않았습니다.", file=sys.stderr)
+else:
+    print(f"건너뜀: {path}의 permissions가 객체가 아니어서 권한 규칙을 추가하지 않았습니다.", file=sys.stderr)
+
+indicators = config.get("usageIndicators")
+if indicators is None or indicators == []:
+    config["usageIndicators"] = ["context", "quota", "reset"]
+    changes.append("usageIndicators")
+
+status_line = config.get("statusLine")
+if status_line is None:
+    status_line = {}
+    config["statusLine"] = status_line
+if isinstance(status_line, dict):
+    command = status_line.get("command")
+    if not isinstance(command, str) or not command.strip():
+        status_line["type"] = "command"
+        status_line["command"] = "python3 $HOME/.config/coding-harness/agy/statusline.py"
+        status_line["enabled"] = True
+        status_line["stack_with_default"] = True
+        changes.append("statusLine")
+else:
+    print(f"건너뜀: {path}의 statusLine이 객체가 아니어서 상태줄을 설정하지 않았습니다.", file=sys.stderr)
+
+if changes:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n")
+    if path.is_file():
+        shutil.copymode(path, tmp)
+    tmp.replace(path)
+    print(f"갱신: {path} ({', '.join(changes)})")
+PY
+}
+
 for tool in git python3; do
 	if ! command -v "$tool" >/dev/null 2>&1; then
 		printf '필수 도구가 없습니다: %s\n' "$tool" >&2
@@ -136,6 +210,7 @@ if [ -d "$HOME/.gemini/antigravity-cli" ]; then
 	for rule in "$REPO"/agy/rules/*.md; do
 		link "$HARNESS/agy/rules/$(basename "$rule")" "$HOME/.gemini/config/rules/$(basename "$rule")"
 	done
+	sync_agy_settings
 fi
 link_skills skills "$HOME/.agents/skills"
 
