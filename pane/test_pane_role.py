@@ -251,7 +251,18 @@ class PaneTests(unittest.TestCase):
             with self.subTest(spec=spec), self.assertRaises(ValueError):
                 pane.model_selection(spec)
 
-    def test_readonly_output_cannot_be_inside_project(self):
+    def test_readonly_output_in_worklog(self):
+        for role in pane.ROLE_FILES:
+            if role == "worker":
+                continue
+            with self.subTest(role=role):
+                self.args.role = role
+                self.args.output_dir = self.root / "docs" / "agent-worklog" / "t1" / role
+                request, _ = self.prepare()
+                self.assertEqual(Path(request["output_dir"]), self.args.output_dir)
+                self.assertEqual((self.args.output_dir / "brief.md").read_text(), self.brief.read_text())
+
+    def test_readonly_output_rejects_other_project_paths(self):
         self.args.role = "review"
         with self.assertRaises(ValueError):
             pane.prepare(self.args)
@@ -319,7 +330,7 @@ class PaneTests(unittest.TestCase):
         original = 'model = "m"\n\n[projects."/other"]\ntrust_level = "trusted"\n'
         config.write_text(original)
         config.chmod(0o600)
-        output = str(self.root / ".bare" / "harness-runs" / "t1" / "스케치 review")
+        output = str(self.root / "docs" / "agent-worklog" / "t1" / "스케치 review")
         with patch.dict(os.environ, {"CODEX_HOME": str(self.root)}):
             with pane.codex_trust(output):
                 self.assertEqual(tomllib.loads(config.read_text())["projects"][output]["trust_level"], "trusted")
