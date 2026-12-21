@@ -14,19 +14,23 @@ dispatch-plan, review-plan, peer-review가 다른 pane의 외부 모델에게 �
 
 ## 요청 보내기
 
-실행 기록은 작업 레포의 `.bare/harness-runs/<task-id>/`에 둔다. `mast id`, `mast ls`로 대상 pane ID를 확인하고 요청을 만든 뒤 보낸다.
+브리프와 실행 기록은 작업 워크트리 루트의 `docs/agent-worklog/<task-id>/`에 둔다.
+첫 기록을 쓰기 전에 상위 폴더까지 만들고, `docs/agent-worklog/.gitignore`가 없으면 내용이 `*`인 파일을 만든다.
+실행 기록은 변경 검토·코드 해시·커밋에서 제외한다. 단계별 결과 폴더는 `prepare`가 만든다.
+
+`mast id`, `mast ls`로 대상 pane ID를 확인하고 요청을 만든 뒤 보낸다.
 Codex가 결과 디렉터리를 cwd로 쓰는 역할은 helper가 세션 동안만 `~/.codex/config.toml`에 trust 항목을 넣고 종료 시 지운다. Antigravity CLI(`agy`)는 세션 전용 `--settings`의 `trustedWorkspaces`로 작업·결과 디렉터리를 신뢰한다.
 
 ```bash
 H=~/.config/coding-harness/pane/pane-role.py
 python3 $H prepare --role <역할> --model <cli>:<등급> --target-tab <ID> \
-  --workdir /abs/worktree --brief /abs/brief.md --output-dir /abs/repo/.bare/harness-runs/<task-id>/<단계>
-python3 $H send --request /abs/repo/.bare/harness-runs/<task-id>/<단계>/request.json
+  --workdir /abs/worktree --brief /abs/worktree/docs/agent-worklog/<task-id>/brief.md --output-dir /abs/worktree/docs/agent-worklog/<task-id>/<단계>
+python3 $H send --request /abs/worktree/docs/agent-worklog/<task-id>/<단계>/request.json
 ```
 
 - `--model`: `codex:top`처럼 `<cli>:<등급>`으로 준다. 등급별 모델 ID는 레포 루트 `models.json`에만 있다. 목록에 없는 모델은 `--cli claude|codex|opencode|agy`와 그 CLI의 정확한 모델 ID를 준다.
 - `--effort`: 선택. 생략하면 `models.json`에 정한 effort를 쓴다.
-- worker가 아닌 역할의 `--output-dir`는 프로젝트 밖이어야 한다.
+- 계획·검수 역할은 프로젝트 안에서 위 기록 경로의 단계별 폴더에만 결과를 쓴다.
 - 브리프에 메인의 평가나 기대하는 결론은 넣지 않는다.
 - 브리프의 원문 요구는 사용자 메시지를 요약하거나 고쳐 쓰지 않고 그대로 옮긴다. 이후 사용자가 바꾸거나 더한 요구도 순서대로 함께 넣는다.
 

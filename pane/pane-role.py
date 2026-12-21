@@ -152,7 +152,8 @@ def prepare(args):
         raise ValueError("작업 디렉터리와 비어 있지 않은 브리프 파일이 필요합니다")
     output = args.output_dir.resolve()
     if role != "worker" and (output == workdir or workdir in output.parents):
-        raise ValueError("계획·검수 결과 디렉터리는 프로젝트 밖이어야 합니다")
+        if output.parent.parent != workdir / "docs" / "agent-worklog":
+            raise ValueError("프로젝트 내 계획·검수 결과는 docs/agent-worklog/<task-id>/<단계>에만 저장할 수 있습니다")
     role_source = Path(__file__).resolve().parents[1] / "roles" / ROLE_FILES[role]
     role_prompt = role_source.read_text()
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
