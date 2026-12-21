@@ -237,21 +237,32 @@ def launch_command(request):
             command.extend(["--effort", effort])
         command.extend(["--", prompt])
     elif cli == "agy":
-        # ack·finish 명령을 자동 허용하고,
-        # 읽기 전용 역할은 --add-dir로 추가한 workdir에 대한 파일 쓰기를 거부한다.
-        # agy CLI는 상위 폴더 trust를 상속하지 않으므로 세션 전용 --settings로 작업 경로를 신뢰한다.
         allow = [f"command(python3 {request['helper']} ack)",
                  f"command(python3 {request['helper']} finish)"]
         permissions = {"allow": allow}
-        if not worker:
-            allow.append(f"write_file({request['output_dir']})")
-            permissions["deny"] = [f"write_file({request['workdir']})"]
         added_dir = request["output_dir"] if worker else request["workdir"]
-        settings = {"permissions": permissions,
-                    "trustedWorkspaces": list(dict.fromkeys((cwd, added_dir)))}
-        command = [binary("agy"), "--model", request["model_id"],
-                   "--add-dir", added_dir,
-                   "--settings", json.dumps(settings, ensure_ascii=False)]
+        if not worker:
+            workdir, output = Path(request["workdir"]), Path(request["output_dir"])
+            allow.append(f"write_file({output})")
+            if workdir in output.parents:
+                # 상위 경로의 deny가 결과 폴더의 allow보다 우선하므로 경로마다 형제 항목만 차단한다.
+                added_dir = None
+                allow.append(f"read_file({workdir})")
+                denied = []
+                child = output
+                while child != workdir:
+                    denied.extend(f"write_file({path})" for path in child.parent.iterdir() if path != child)
+                    child = child.parent
+                permissions["deny"] = denied
+            else:
+                permissions["deny"] = [f"write_file({workdir})"]
+        settings = {"permissions": permissions, "trustedWorkspaces": [cwd]}
+        command = [binary("agy"), "--model", request["model_id"]]
+        if added_dir:
+            command.extend(["--add-dir", added_dir])
+            if added_dir != cwd:
+                settings["trustedWorkspaces"].append(added_dir)
+        command.extend(["--settings", json.dumps(settings, ensure_ascii=False)])
         if worker:
             command.extend(["--mode", "accept-edits"])
         if effort:

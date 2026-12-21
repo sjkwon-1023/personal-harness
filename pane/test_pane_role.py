@@ -262,6 +262,27 @@ class PaneTests(unittest.TestCase):
                 self.assertEqual(Path(request["output_dir"]), self.args.output_dir)
                 self.assertEqual((self.args.output_dir / "brief.md").read_text(), self.brief.read_text())
 
+    def test_agy_review_can_write_nested_output_without_granting_project_writes(self):
+        self.args.role, self.args.model = "review", "agy:light"
+        output = self.root / "docs" / "agent-worklog" / "t1" / "review"
+        self.args.output_dir = output
+        for sibling in (self.root / "src", output.parents[2] / "plans",
+                        output.parents[1] / "t2", output.parent / "worker"):
+            sibling.mkdir(parents=True)
+        request, _ = self.prepare()
+        with patch.object(pane, "binary", side_effect=lambda name: name):
+            command, _ = pane.launch_command(request)
+        settings = json.loads(command[command.index("--settings") + 1])
+        self.assertNotIn("--add-dir", command)
+        self.assertEqual(settings["trustedWorkspaces"], [str(output)])
+        permissions = settings["permissions"]
+        self.assertIn(f"read_file({self.root})", permissions["allow"])
+        self.assertIn(f"write_file({output})", permissions["allow"])
+        self.assertCountEqual(permissions["deny"], [
+            f"write_file({self.brief})", f"write_file({self.root}/src)",
+            f"write_file({self.root}/docs/plans)", f"write_file({self.root}/docs/agent-worklog/t2)",
+            f"write_file({output.parent}/worker)"])
+
     def test_readonly_output_rejects_other_project_paths(self):
         self.args.role = "review"
         with self.assertRaises(ValueError):
