@@ -38,7 +38,7 @@ git -C .bare worktree add ../main main
 - `~/.codex/rules/personal-harness.rules`에 `pane-role.py finish` 허용 규칙을 만들어, Codex sandbox가 `[HARNESS-DONE]` 회신을 막지 않게 한다.
 - `agents/sync.py`로 CLI별 서브에이전트 파일을 만든다.
 - OpenCode는 `disable-model-invocation`을 지키지 않으므로, 이 값이 `true`인 스킬을 OpenCode 설정의 `permission.skill`에 `ask`로 넣는다.
-- `~/.gemini/antigravity-cli`가 있으면 기존 `settings.json`을 보존하면서 `pane-role.py`의 `ack`/`finish` 권한 규칙 4개, 기본 `usageIndicators`(`context`, `quota`, `reset`), 빈 `statusLine.command`일 때의 `agy/statusline.py` 설정을 병합한다.
+- `~/.gemini/antigravity-cli`가 있으면 기존 `settings.json`을 보존하면서 `pane-role.py`의 `ack`/`finish` `command(...)` 허용 규칙, 기본 `usageIndicators`(`context`, `quota`, `reset`), 빈 `statusLine.command`일 때의 `agy/statusline.py` 설정을 병합한다.
 - `~/.local/bin/new-worktree`를 링크하고 PATH와 CLI 설치 여부를 확인한다.
 
 ## 업데이트

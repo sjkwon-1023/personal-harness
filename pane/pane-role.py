@@ -237,13 +237,11 @@ def launch_command(request):
             command.extend(["--effort", effort])
         command.extend(["--", prompt])
     elif cli == "agy":
-        # ack·finish는 sandbox 안팎에서 모두 자동 허용하고,
+        # ack·finish 명령을 자동 허용하고,
         # 읽기 전용 역할은 --add-dir로 추가한 workdir에 대한 파일 쓰기를 거부한다.
         # agy CLI는 상위 폴더 trust를 상속하지 않으므로 세션 전용 --settings로 작업 경로를 신뢰한다.
         allow = [f"command(python3 {request['helper']} ack)",
-                 f"unsandboxed(python3 {request['helper']} ack)",
-                 f"command(python3 {request['helper']} finish)",
-                 f"unsandboxed(python3 {request['helper']} finish)"]
+                 f"command(python3 {request['helper']} finish)"]
         permissions = {"allow": allow}
         if not worker:
             allow.append(f"write_file({request['output_dir']})")

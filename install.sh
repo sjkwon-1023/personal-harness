@@ -125,9 +125,7 @@ changes = []
 
 allow_rules = [
     f"command(python3 {helper} ack)",
-    f"unsandboxed(python3 {helper} ack)",
     f"command(python3 {helper} finish)",
-    f"unsandboxed(python3 {helper} finish)",
 ]
 permissions = config.get("permissions")
 if permissions is None:
