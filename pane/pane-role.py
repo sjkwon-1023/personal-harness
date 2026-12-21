@@ -190,6 +190,7 @@ def launch_command(request):
     cli = request["cli"]
     worker = request["role"] == "worker"
     cwd = request["workdir"] if worker else request["output_dir"]
+    added_dir = request["output_dir"] if worker else request["workdir"]
     effort = request.get("effort")
     if cli == "opencode":
         config = json.loads(environment.get("OPENCODE_CONFIG_CONTENT", "{}"))
@@ -206,7 +207,6 @@ def launch_command(request):
             "*": "ask", request["output_dir"] + "/*": "allow",
             str(Path(request["protocol"]).parent) + "/*": "allow"}
         if not worker:
-            agent["permission"]["edit"] = {"*": "deny", request["output_dir"] + "/*": "allow"}
             agent["permission"]["bash"]["*"] = "ask"
         config["model"] = config["small_model"] = request["model_id"]
         # OpenCode v2 TUI는 --model/--agent를 받지 않으므로 기본 에이전트로 지정한다.
@@ -221,18 +221,14 @@ def launch_command(request):
         command = [binary("codex"), "--model", request["model_id"], "--cd", cwd,
                    "--sandbox", "workspace-write", "-c", "features.multi_agent=false",
                    "-c", "notify=[]"]
-        if worker:
-            command.extend(["--add-dir", request["output_dir"]])
+        command.extend(["--add-dir", added_dir])
         if effort:
             command.extend(["-c", "model_reasoning_effort=" + json.dumps(effort)])
         command.append(prompt)
     elif cli == "claude":
         command = [binary("claude"), "--model", request["model_id"],
                    "--tools", "Bash,Read,Write,Edit,Grep,Glob,WebSearch,WebFetch"]
-        if not worker:
-            command.extend(["--add-dir", request["workdir"]])
-        else:
-            command.extend(["--add-dir", request["output_dir"]])
+        command.extend(["--add-dir", added_dir])
         if effort:
             command.extend(["--effort", effort])
         command.extend(["--", prompt])
@@ -240,29 +236,13 @@ def launch_command(request):
         allow = [f"command(python3 {request['helper']} ack)",
                  f"command(python3 {request['helper']} finish)"]
         permissions = {"allow": allow}
-        added_dir = request["output_dir"] if worker else request["workdir"]
         if not worker:
-            workdir, output = Path(request["workdir"]), Path(request["output_dir"])
-            allow.append(f"write_file({output})")
-            if workdir in output.parents:
-                # 상위 경로의 deny가 결과 폴더의 allow보다 우선하므로 경로마다 형제 항목만 차단한다.
-                added_dir = None
-                allow.append(f"read_file({workdir})")
-                denied = []
-                child = output
-                while child != workdir:
-                    denied.extend(f"write_file({path})" for path in child.parent.iterdir() if path != child)
-                    child = child.parent
-                permissions["deny"] = denied
-            else:
-                permissions["deny"] = [f"write_file({workdir})"]
-        settings = {"permissions": permissions, "trustedWorkspaces": [cwd]}
-        command = [binary("agy"), "--model", request["model_id"]]
-        if added_dir:
-            command.extend(["--add-dir", added_dir])
-            if added_dir != cwd:
-                settings["trustedWorkspaces"].append(added_dir)
-        command.extend(["--settings", json.dumps(settings, ensure_ascii=False)])
+            allow.append(f"write_file({request['output_dir']})")
+        settings = {"permissions": permissions,
+                    "trustedWorkspaces": list(dict.fromkeys((cwd, added_dir)))}
+        command = [binary("agy"), "--model", request["model_id"],
+                   "--add-dir", added_dir,
+                   "--settings", json.dumps(settings, ensure_ascii=False)]
         if worker:
             command.extend(["--mode", "accept-edits"])
         if effort:

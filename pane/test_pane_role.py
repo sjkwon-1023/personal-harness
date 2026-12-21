@@ -173,7 +173,7 @@ class PaneTests(unittest.TestCase):
                     self.args.cli, self.args.role = cli, role
                     self.args.model = "provider/custom-model" if cli == "opencode" else "custom-model"
                     self.args.workdir = project
-                    self.args.output_dir = self.root / (cli + "-" + role)
+                    self.args.output_dir = project / "docs" / "agent-worklog" / "t1" / (cli + "-" + role)
                     request, _ = self.prepare()
                     with patch.object(pane, "binary", side_effect=lambda name: name):
                         command, _ = pane.launch_command(request)
@@ -186,8 +186,9 @@ class PaneTests(unittest.TestCase):
                     if cli == "codex":
                         cwd = project if role == "worker" else self.args.output_dir
                         self.assertEqual(command[command.index("--cd") + 1], str(cwd))
-                        if role != "worker":
-                            self.assertNotIn("--add-dir", command)
+                    if cli != "opencode":
+                        added = request["output_dir"] if role == "worker" else request["workdir"]
+                        self.assertEqual(command[command.index("--add-dir") + 1], added)
                     if cli == "opencode":
                         self.assertEqual("--auto" in command, role == "worker")
                     if cli == "agy":
@@ -203,7 +204,7 @@ class PaneTests(unittest.TestCase):
                             self.assertEqual(settings["trustedWorkspaces"], [request["workdir"], request["output_dir"]])
                         else:
                             self.assertIn(f"write_file({request['output_dir']})", permissions["allow"])
-                            self.assertEqual(permissions["deny"], [f"write_file({request['workdir']})"])
+                            self.assertNotIn("deny", permissions)
                             self.assertEqual(settings["trustedWorkspaces"], [request["output_dir"], request["workdir"]])
                     if cli == "claude":
                         self.assertNotIn("Agent", command[command.index("--tools") + 1].split(","))
@@ -262,27 +263,6 @@ class PaneTests(unittest.TestCase):
                 self.assertEqual(Path(request["output_dir"]), self.args.output_dir)
                 self.assertEqual((self.args.output_dir / "brief.md").read_text(), self.brief.read_text())
 
-    def test_agy_review_can_write_nested_output_without_granting_project_writes(self):
-        self.args.role, self.args.model = "review", "agy:light"
-        output = self.root / "docs" / "agent-worklog" / "t1" / "review"
-        self.args.output_dir = output
-        for sibling in (self.root / "src", output.parents[2] / "plans",
-                        output.parents[1] / "t2", output.parent / "worker"):
-            sibling.mkdir(parents=True)
-        request, _ = self.prepare()
-        with patch.object(pane, "binary", side_effect=lambda name: name):
-            command, _ = pane.launch_command(request)
-        settings = json.loads(command[command.index("--settings") + 1])
-        self.assertNotIn("--add-dir", command)
-        self.assertEqual(settings["trustedWorkspaces"], [str(output)])
-        permissions = settings["permissions"]
-        self.assertIn(f"read_file({self.root})", permissions["allow"])
-        self.assertIn(f"write_file({output})", permissions["allow"])
-        self.assertCountEqual(permissions["deny"], [
-            f"write_file({self.brief})", f"write_file({self.root}/src)",
-            f"write_file({self.root}/docs/plans)", f"write_file({self.root}/docs/agent-worklog/t2)",
-            f"write_file({output.parent}/worker)"])
-
     def test_readonly_output_rejects_other_project_paths(self):
         self.args.role = "review"
         with self.assertRaises(ValueError):
@@ -330,7 +310,7 @@ class PaneTests(unittest.TestCase):
             request, _ = self.prepare()
             self.assertEqual(request["effort"], "low")
 
-    def test_custom_opencode_model_and_readonly_permissions(self):
+    def test_custom_opencode_model_and_review_permissions(self):
         self.args.cli, self.args.model, self.args.role = "opencode", "provider/specific", "review"
         self.args.workdir = self.root / "project"
         self.args.workdir.mkdir()
@@ -341,8 +321,7 @@ class PaneTests(unittest.TestCase):
         agent = config["agent"]["chunk-worker"]
         self.assertEqual(config["model"], "provider/specific")
         self.assertEqual(agent["model"], "provider/specific")
-        self.assertEqual(agent["permission"]["edit"]["*"], "deny")
-        self.assertEqual(agent["permission"]["edit"][request["output_dir"] + "/*"], "allow")
+        self.assertEqual(agent["permission"]["edit"], "allow")
         self.assertEqual(agent["permission"]["bash"]["*"], "ask")
         self.assertNotIn("--auto", command)
 
