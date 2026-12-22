@@ -193,7 +193,7 @@ class PaneTests(unittest.TestCase):
                         self.assertEqual("--auto" in command, role == "worker")
                     if cli == "agy":
                         self.assertIn("--prompt-interactive", command)
-                        self.assertEqual("accept-edits" in command, role == "worker")
+                        self.assertEqual(command[command.index("--mode") + 1], "auto")
                         settings = json.loads(command[command.index("--settings") + 1])
                         permissions = settings["permissions"]
                         self.assertIn(f"command(python3 {request['helper']} ack)", permissions["allow"])
