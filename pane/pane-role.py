@@ -241,10 +241,9 @@ def launch_command(request):
         settings = {"permissions": permissions,
                     "trustedWorkspaces": list(dict.fromkeys((cwd, added_dir)))}
         command = [binary("agy"), "--model", request["model_id"],
+                   "--mode", "auto",
                    "--add-dir", added_dir,
                    "--settings", json.dumps(settings, ensure_ascii=False)]
-        if worker:
-            command.extend(["--mode", "accept-edits"])
         if effort:
             command.extend(["--effort", effort])
         command.extend(["--prompt-interactive", prompt])
