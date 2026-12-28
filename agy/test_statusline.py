@@ -151,7 +151,7 @@ class StatuslineTests(unittest.TestCase):
             self.assertEqual(res.stdout, "")
 
 
-class InstallAgySettingsTests(unittest.TestCase):
+class InstallTests(unittest.TestCase):
     def run_install(self, home):
         env = os.environ.copy()
         env["HOME"] = str(home)
@@ -162,6 +162,36 @@ class InstallAgySettingsTests(unittest.TestCase):
             capture_output=True,
             check=True,
         )
+
+    def test_removes_only_the_generated_codex_rule_and_keeps_the_mast_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            rules = home / ".codex/rules"
+            rules.mkdir(parents=True)
+            managed = rules / "personal-harness.rules"
+            custom = rules / "default.rules"
+            helper = REPO / "pane/pane-role.py"
+            legacy = f'prefix_rule(pattern=["python3", "{helper}", "finish"], decision="allow")\n'
+            managed.write_text(legacy)
+            custom.write_text(legacy)
+            instructions = rules.parent / "AGENTS.md"
+            block = "<!-- >>> mast integration >>> -->\nkeep\n<!-- <<< mast integration <<< -->\n"
+            instructions.write_text("old\n" + block)
+
+            self.run_install(home)
+            self.assertFalse(managed.exists())
+            self.assertEqual(custom.read_text(), legacy)
+            expected = (REPO / "AGENTS.md").read_text() + "\n" + block
+            self.assertEqual(instructions.read_text(), expected)
+            managed.write_text(legacy + "# custom\n")
+            self.run_install(home)
+            self.assertEqual(managed.read_text(), legacy + "# custom\n")
+            self.assertEqual(instructions.read_text(), expected)
+            managed.unlink()
+            managed.symlink_to(custom)
+            self.run_install(home)
+            self.assertTrue(managed.is_symlink())
+            self.assertEqual(custom.read_text(), legacy)
 
     def test_merges_agy_settings_without_overwriting_existing_values(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -175,7 +205,10 @@ class InstallAgySettingsTests(unittest.TestCase):
                 "permissions": {
                     "allow": [
                         "command(git status)",
+                        f"command(python3 {helper} ack)",
                         f"command(python3 {helper} finish)",
+                        f"command(python3 {helper} finish --custom)",
+                        "command(python3 /other/pane-role.py ack)",
                     ],
                     "deny": ["write_file(/etc)"],
                 },
@@ -193,8 +226,8 @@ class InstallAgySettingsTests(unittest.TestCase):
                 merged["permissions"]["allow"],
                 [
                     "command(git status)",
-                    f"command(python3 {helper} finish)",
-                    f"command(python3 {helper} ack)",
+                    f"command(python3 {helper} finish --custom)",
+                    "command(python3 /other/pane-role.py ack)",
                 ],
             )
             self.assertEqual(merged["usageIndicators"], ["context", "quota", "reset"])
@@ -255,7 +288,7 @@ class InstallAgySettingsTests(unittest.TestCase):
             merged = json.loads(settings_path.read_text())
             self.assertEqual(merged["usageIndicators"], ["context"])
             self.assertEqual(merged["statusLine"], initial["statusLine"])
-            self.assertEqual(len(merged["permissions"]["allow"]), 2)
+            self.assertNotIn("permissions", merged)
 
     def test_skips_invalid_json_without_overwriting(self):
         with tempfile.TemporaryDirectory() as tmp:

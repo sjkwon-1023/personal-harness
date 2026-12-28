@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -11,320 +12,163 @@ import unittest
 from unittest.mock import patch
 
 
-spec = importlib.util.spec_from_file_location("pane_role", Path(__file__).with_name("pane-role.py"))
+SCRIPT = Path(__file__).with_name("pane-role.py").resolve()
+spec = importlib.util.spec_from_file_location("pane_role", SCRIPT)
 pane = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pane)
 
 
+def tabs(status="running", command="-"):
+    return ("TAB     TITLE       WORKSPACE  STATUS   AGENT  COMMAND\n"
+            "#6 *    main        작업         running  idle   codex\n"
+            f"#38     테스트 탭       작업         {status:<7}  idle   {command}\n")
+
+
 class PaneTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        # macOS의 임시 경로(/var)는 /private/var 링크라 prepare가 resolve한 경로와 맞춘다.
-        self.root = Path(self.temp.name).resolve()
-        self.brief = self.root / "brief ' $(literal).md"
-        self.brief.write_text("R1: implement only this chunk")
-        self.args = SimpleNamespace(role="worker", model="opencode:light", target_tab="38",
-                                    workdir=self.root, brief=self.brief, output_dir=self.root / "output")
-        self.env = patch.dict(os.environ, {"MAST": "1", "MAST_TAB": "6"})
-        self.env.start()
-        self.addCleanup(self.env.stop)
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(tmp).resolve() / "작업 ' $(literal)"
+        self.root.mkdir()
+        self.output = self.root / "docs/agent-worklog/search/review-1"
+        self.brief = self.root / "brief.md"
+        self.brief.write_text("범위와 검증 로그만 검토\n두 번째 줄\n")
+        self.enterContext(patch.dict(os.environ, {"MAST": "1", "MAST_TAB": "6", "OPENCODE_CONFIG_CONTENT": "{}"}))
+        self.binary = self.enterContext(patch.object(pane, "binary", side_effect=lambda name: name))
+        self.ls = self.enterContext(patch.object(subprocess, "check_output", return_value=tabs()))
+        self.send = self.enterContext(patch.object(subprocess, "run"))
 
-    def prepare(self):
-        pane.prepare(self.args)
-        self.path = self.args.output_dir / "request.json"
-        return pane.load(self.path)
+    def start(self, *flags):
+        args = [str(SCRIPT), "--role", "review", "--target-tab", "#38", "--model", "codex:top",
+                "--workdir", str(self.root), "--brief", str(self.brief), "--output-dir", str(self.output)]
+        with patch.object(sys, "argv", args + list(flags)), patch("builtins.print"):
+            pane.main()
 
-    def test_send_to_busy_pane_is_rejected_without_delivery(self):
-        request, status = self.prepare()
-        with patch.object(pane, "tabs", return_value={"38": "opencode"}), patch.object(pane, "send_text") as send:
-            with self.assertRaises(ValueError):
-                pane.send(request, status)
-            send.assert_not_called()
-        self.assertEqual(pane.load(self.path)[1]["status"], "prepared")
+    def test_start_sends_one_shell_command_and_only_copies_the_brief(self):
+        self.start("--effort", "xhigh")
+        self.ls.assert_called_once_with(["mast", "ls"], text=True)
+        self.send.assert_called_once()
+        *prefix, line = self.send.call_args.args[0]
+        self.assertEqual(prefix, ["mast", "send", "#38"])
+        self.assertTrue(line.isprintable())
+        self.assertNotIn("범위", line)
+        self.assertEqual(list(self.output.iterdir()), [self.output / "brief.md"])
+        self.assertEqual((self.output / "brief.md").read_bytes(), self.brief.read_bytes())
 
-    def test_send_is_not_ack_and_cannot_be_repeated(self):
-        request, status = self.prepare()
-        with patch.object(pane, "tabs", return_value={"38": "-"}), patch.object(pane, "send_text") as send:
-            pane.send(request, status)
-            self.assertEqual(status["status"], "sent")
-            command = send.call_args.args[1]
-            self.assertEqual(pane.shlex.split(command)[-1], str(self.path))
-            with self.assertRaises(ValueError):
-                pane.send(request, status)
-            self.assertEqual(send.call_count, 1)
+        python, *argv = shlex.split(line)
+        self.assertEqual((python, argv[0]), (sys.executable, str(SCRIPT)))
+        with patch.dict(os.environ, MAST_TAB="38"), patch.object(sys, "argv", argv), patch.object(pane, "launch") as run:
+            pane.main()
+        args, tab = run.call_args.args
+        self.assertEqual((args.reply_tab, args.target_tab, tab), ("6", "38", "38"))
+        self.assertEqual((args.workdir, args.output_dir), (self.root, self.output))
+        self.assertEqual(args.model, pane.MODELS["codex"]["top"]["model"])
+        self.assertEqual(args.effort, "xhigh")
+        self.send.assert_called_once()
+        with self.assertRaises(FileExistsError):
+            self.start()
+        self.send.assert_called_once()
 
-    def test_wrong_receiver_and_empty_result_cannot_complete(self):
-        request, status = self.prepare()
-        status["status"] = "launched"
+    def test_only_another_running_empty_shell_is_eligible(self):
+        for listing in [tabs("viewer"), tabs("exited"), tabs(command="codex"), tabs(command="?"),
+                        tabs().replace("#38 ", "#39 "), "잘못된 헤더\n"]:
+            self.ls.return_value = listing
+            with self.subTest(listing=listing), self.assertRaises(ValueError):
+                self.start()
         with self.assertRaises(ValueError):
-            pane.ack(request, status)
-        with patch.dict(os.environ, {"MAST_TAB": "38"}):
-            pane.ack(request, status)
-            with self.assertRaises(ValueError):
-                pane.finish(request, status, "completed")
-        self.assertEqual(status["status"], "received")
+            self.start("--target-tab", "6")
+        self.send.assert_not_called()
+        self.assertFalse(self.output.exists())
 
-    def test_report_is_persisted_before_one_notification(self):
-        request, status = self.prepare()
-        status["status"] = "received"
-        (self.args.output_dir / "result.md").write_text("blocked: tests failed")
-        with patch.dict(os.environ, {"MAST_TAB": "38"}), patch.object(pane, "send_text") as send:
-            pane.finish(request, status, "blocked")
-            self.assertEqual(pane.load(self.path)[1]["status"], "reported")
-            self.assertEqual(status["acceptance"], "pending")
-            self.assertIn(request["id"], send.call_args.args[1])
-            with self.assertRaises(ValueError):
-                pane.finish(request, status, "blocked")
-            self.assertEqual(send.call_count, 1)
-
-    def test_interactive_commands_and_local_worker_config(self):
-        request, _ = self.prepare()
-        with patch.object(pane, "binary", side_effect=lambda name: name):
-            command, environment = pane.launch_command(request)
-            self.assertEqual(command[0], "opencode")
-            self.assertIn("--auto", command)
-            self.assertNotIn("run", command)
-            self.assertIn("--prompt", command)
-            self.assertNotIn("--session", command)
-            config = json.loads(environment["OPENCODE_CONFIG_CONTENT"])
-            self.assertEqual(config["model"], pane.MODELS["opencode"]["light"]["model"])
-            self.assertEqual(config["default_agent"], "chunk-worker")
-            self.assertEqual(config["agent"]["chunk-worker"]["permission"]["task"], "deny")
-            self.assertIn("--standalone", command)
-            self.assertNotIn("--model", command)
-            self.assertNotIn("--agent", command)
-            request.update(role="review", cli="codex", model="codex:standard", model_id=pane.MODELS["codex"]["standard"]["model"])
-            command, _ = pane.launch_command(request)
-            self.assertNotIn("exec", command)
-            self.assertNotIn("--auto", command)
-            self.assertEqual(command[command.index("--cd") + 1], request["output_dir"])
-
-    def test_nonterminal_launch_fails_without_model_start(self):
-        request, status = self.prepare()
-        status["status"] = "sent"
-        pane.save(request, status)
-        with patch.dict(os.environ, {"MAST_TAB": "38"}), patch.object(pane.sys.stdin, "isatty", return_value=False), patch.object(pane, "notify"), patch.object(pane.subprocess, "Popen") as start:
-            with self.assertRaises(ValueError):
-                pane.launch(request, status)
-            start.assert_not_called()
-        self.assertEqual(pane.load(self.path)[1]["status"], "failed")
-
-    def test_close_cannot_interrupt_unfinished_or_replaced_session(self):
-        request, status = self.prepare()
+    def test_invalid_request_does_not_create_a_stage_or_send_anything(self):
+        for flags in [("--model", "codex:missing"), ("--cli", "agy"), ("--model", "unqualified"),
+                      ("--model", "claude:top", "--effort", "minimal"), ("--model", "agy:top", "--effort", "minimal"),
+                      ("--output-dir", str(self.root / "src/review")), ("--output-dir", str(self.output) + "\nls")]:
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                self.start(*flags)
+        self.brief.write_text(" \n")
         with self.assertRaises(ValueError):
-            pane.close(request, status)
-        status["status"] = "reported"
-        with patch.object(pane, "tabs", return_value={"38": "opencode other-project"}), patch.object(pane, "send_text") as send:
-            with self.assertRaises(ValueError):
-                pane.close(request, status)
-            send.assert_not_called()
+            self.start()
+        self.assertFalse(self.output.exists())
+        self.send.assert_not_called()
 
-    def test_close_identifies_session_by_launcher_despite_truncated_pane_command(self):
-        request, status = self.prepare()
-        status["status"] = "reported"
-        for request_path, accepted in ((self.path, True), (self.root / "other" / "request.json", False)):
-            launcher = subprocess.Popen(
-                [sys.executable, "-c", "import time; time.sleep(30)", "launch", "--request", str(request_path)])
-            self.addCleanup(launcher.wait)
-            self.addCleanup(launcher.kill)
-            status.update(launcher_pid=launcher.pid)
-            status.pop("close_requested_at", None)
-            with patch.object(pane, "tabs", return_value={"38": "python3 /home/user/.config/coding-harn…"}), \
-                    patch.object(pane, "send_text") as send:
-                if accepted:
-                    pane.close(request, status)
-                    send.assert_called_once_with("38", "/exit")
-                else:
-                    with self.assertRaises(ValueError):
-                        pane.close(request, status)
-                    send.assert_not_called()
+    def test_send_failure_is_visible_and_keeps_brief_without_retrying(self):
+        self.send.side_effect = subprocess.CalledProcessError(1, "mast")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.start()
+        self.send.assert_called_once()
+        self.assertEqual((self.output / "brief.md").read_text(), self.brief.read_text())
 
-    def test_close_refuses_after_launcher_exits(self):
-        request, status = self.prepare()
-        status["status"] = "reported"
-        launcher = subprocess.Popen([sys.executable, "-c", "pass", "launch", "--request", str(self.path)])
-        launcher.wait()
-        status["launcher_pid"] = launcher.pid
-        with patch.object(pane, "tabs", return_value={"38": "claude"}), patch.object(pane, "send_text") as send:
-            with self.assertRaises(ValueError):
-                pane.close(request, status)
-            send.assert_not_called()
+    def options(self, cli="codex", role="review"):
+        return SimpleNamespace(role=role, cli=cli, model="provider/model", effort="high",
+                               target_tab="38", reply_tab="6", workdir=self.root, output_dir=self.output)
 
-    def test_self_target_and_wrong_model_are_rejected(self):
-        self.args.target_tab = "6"
-        with self.assertRaises(ValueError):
-            pane.prepare(self.args)
-        self.args.target_tab = "38"
-        self.args.model = "unknown-model"
-        with self.assertRaises(ValueError):
-            pane.prepare(self.args)
+    def test_launch_requires_the_right_interactive_tab_and_a_new_stage(self):
+        args = self.options()
+        with self.assertRaisesRegex(ValueError, "대상 탭"):
+            pane.launch(args, "7")
+        with patch.object(sys.stdin, "isatty", return_value=False), self.assertRaisesRegex(ValueError, "대화형"):
+            pane.launch(args, "38")
+        with patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys.stdout, "isatty", return_value=True):
+            with self.assertRaisesRegex(ValueError, "브리프"):
+                pane.launch(args, "38")
+            self.start()
+            (self.output / "result.md").touch()
+            with self.assertRaisesRegex(ValueError, "브리프"):
+                pane.launch(args, "38")
 
-    def test_multiline_send_is_rejected(self):
-        with self.assertRaises(ValueError):
-            pane.send_text("38", "one\ntwo")
-
-    def test_all_clis_support_each_role_without_headless_or_resume(self):
-        project = self.root / "project"
-        project.mkdir()
+    def test_all_roles_get_direct_reply_instructions_in_a_fresh_interactive_cli(self):
         for cli in pane.CLIS:
-            for role in pane.ROLE_FILES:
+            for role, name in pane.ROLE_FILES.items():
                 with self.subTest(cli=cli, role=role):
-                    self.args.cli, self.args.role = cli, role
-                    self.args.model = "provider/custom-model" if cli == "opencode" else "custom-model"
-                    self.args.workdir = project
-                    self.args.output_dir = project / "docs" / "agent-worklog" / "t1" / (cli + "-" + role)
-                    request, _ = self.prepare()
-                    with patch.object(pane, "binary", side_effect=lambda name: name):
-                        command, _ = pane.launch_command(request)
+                    command, env, cwd = pane.launch_command(self.options(cli, role))
+                    worker = role == "worker"
                     self.assertEqual(command[0], cli)
-                    if cli != "opencode":
-                        self.assertEqual(command[command.index("--model") + 1], self.args.model)
-                    for option in ("exec", "run", "--print", "-p", "--resume", "--continue", "--session"):
-                        self.assertNotIn(option, command)
-                    self.assertTrue(any(Path(request["role_file"]).read_text() in arg for arg in command))
-                    if cli == "codex":
-                        cwd = project if role == "worker" else self.args.output_dir
-                        self.assertEqual(command[command.index("--cd") + 1], str(cwd))
-                    if cli != "opencode":
-                        added = request["output_dir"] if role == "worker" else request["workdir"]
-                        self.assertEqual(command[command.index("--add-dir") + 1], added)
+                    self.assertEqual(cwd, str(self.root if worker else self.output))
+                    self.assertFalse(set(command) & {"exec", "resume", "--resume", "--continue", "-p", "--print"})
+                    prompt = next(arg for arg in command if "mast send" in arg)
+                    self.assertIn((SCRIPT.parents[1] / "roles" / name).read_text(), prompt)
+                    self.assertIn(str(self.output / "brief.md"), prompt)
+                    self.assertIn(str(self.output / "result.md"), prompt)
+                    self.assertIn("search/review-1", prompt)
+                    self.assertIn("mast send --agent '#6' '[#38 ", prompt)
+                    self.assertIn("mast send -l '#6'", prompt)
+                    self.assertNotIn("pane-role.py", prompt)
                     if cli == "opencode":
-                        self.assertEqual("--auto" in command, role == "worker")
+                        config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+                        agent = config["agent"][config["default_agent"]]
+                        permissions = agent["permission"]
+                        self.assertEqual((agent["model"], agent["variant"]), ("provider/model", "high"))
+                        self.assertEqual(permissions["skill"], {"*": "deny", "mast": "allow"})
+                        self.assertEqual(permissions["task"], "deny")
+                        self.assertEqual(permissions["bash"]["*"], "allow" if worker else "ask")
+                        self.assertEqual(permissions["external_directory"], {"*": "ask", str(self.output) + "/*": "allow"})
+                        self.assertIn("--standalone", command)
+                        self.assertEqual("--auto" in command, worker)
+                    else:
+                        self.assertEqual(command[command.index("--add-dir") + 1], str(self.output if worker else self.root))
+                        self.assertIn("provider/model", command)
+                    if cli == "codex":
+                        self.assertIn('model_reasoning_effort="high"', command)
+                        self.assertIn("features.multi_agent=false", command)
+                    if cli in ("claude", "agy"):
+                        self.assertEqual(command[command.index("--effort") + 1], "high")
+                    if cli == "claude":
+                        self.assertIn("WebFetch", command[command.index("--tools") + 1])
                     if cli == "agy":
-                        self.assertIn("--prompt-interactive", command)
                         self.assertEqual(command[command.index("--mode") + 1], "auto")
                         settings = json.loads(command[command.index("--settings") + 1])
-                        permissions = settings["permissions"]
-                        self.assertIn(f"command(python3 {request['helper']} ack)", permissions["allow"])
-                        self.assertIn(f"command(python3 {request['helper']} finish)", permissions["allow"])
-                        self.assertFalse(any(rule.startswith("unsandboxed(") for rule in permissions["allow"]))
-                        if role == "worker":
-                            self.assertNotIn("deny", permissions)
-                            self.assertEqual(settings["trustedWorkspaces"], [request["workdir"], request["output_dir"]])
-                        else:
-                            self.assertIn(f"write_file({request['output_dir']})", permissions["allow"])
-                            self.assertNotIn("deny", permissions)
-                            self.assertEqual(settings["trustedWorkspaces"], [request["output_dir"], request["workdir"]])
-                    if cli == "claude":
-                        self.assertNotIn("Agent", command[command.index("--tools") + 1].split(","))
+                        self.assertEqual(settings.get("permissions", {}).get("allow", []),
+                                         [] if worker else [f"write_file({self.output})"])
 
-    def test_claude_keeps_web_tools_and_codex_effort_comes_only_from_models(self):
-        project = self.root / "project"
-        project.mkdir()
-        self.args.workdir = project
-        for role in pane.ROLE_FILES:
-            with self.subTest(role=role):
-                self.args.cli, self.args.role, self.args.model = "claude", role, "custom-model"
-                self.args.output_dir = self.root / ("claude-" + role)
-                request, _ = self.prepare()
-                with patch.object(pane, "binary", side_effect=lambda name: name):
-                    command, _ = pane.launch_command(request)
-                self.assertIn("WebSearch", command[command.index("--tools") + 1].split(","))
-        self.args.cli, self.args.role, self.args.output_dir = "codex", "review", self.root / "codex-no-effort"
-        request, _ = self.prepare()
-        with patch.object(pane, "binary", side_effect=lambda name: name):
-            command, _ = pane.launch_command(request)
-        self.assertFalse(any(arg.startswith("model_reasoning_effort") for arg in command))
-
-    def test_role_snapshot_survives_source_changes(self):
-        request, _ = self.prepare()
-        text = Path(request["role_file"]).read_text()
-        self.assertEqual(pane.role_text(request), text)
-        Path(request["role_file"]).write_text("saved role for this request")
-        self.assertEqual(pane.role_text(request), "saved role for this request")
-
-    def test_alias_cli_mismatch_and_unknown_cli_fail_before_creating_request(self):
-        self.args.cli = "claude"
-        with self.assertRaises(ValueError):
-            pane.prepare(self.args)
-        self.assertFalse(self.args.output_dir.exists())
-        with self.assertRaises(ValueError):
-            pane.model_selection("custom-model", "missing-cli")
-
-    def test_tier_resolves_from_models_json_and_unknown_tier_fails(self):
-        top = pane.MODELS["codex"]["top"]
-        self.assertEqual(pane.model_selection("codex:top"), ("codex", top["model"], top.get("effort")))
-        for tier in ("light", "standard", "top"):
-            expected = pane.MODELS["agy"][tier]
-            self.assertEqual(pane.model_selection(f"agy:{tier}"), ("agy", expected["model"], expected.get("effort")))
-        for spec in ("codex:huge", "agy:mini"):
-            with self.subTest(spec=spec), self.assertRaises(ValueError):
-                pane.model_selection(spec)
-
-    def test_readonly_output_in_worklog(self):
-        for role in pane.ROLE_FILES:
-            if role == "worker":
-                continue
-            with self.subTest(role=role):
-                self.args.role = role
-                self.args.output_dir = self.root / "docs" / "agent-worklog" / "t1" / role
-                request, _ = self.prepare()
-                self.assertEqual(Path(request["output_dir"]), self.args.output_dir)
-                self.assertEqual((self.args.output_dir / "brief.md").read_text(), self.brief.read_text())
-
-    def test_readonly_output_rejects_other_project_paths(self):
-        self.args.role = "review"
-        with self.assertRaises(ValueError):
-            pane.prepare(self.args)
-        self.assertFalse(self.args.output_dir.exists())
-
-    def test_request_without_role_snapshot_reads_role_source(self):
-        request, _ = self.prepare()
-        request.pop("role_file")
-        with patch.object(pane, "binary", side_effect=lambda name: name):
-            command, _ = pane.launch_command(request)
-            self.assertEqual(command[0], "opencode")
-
-    def test_effort_is_passed_per_cli_or_explicitly_rejected(self):
-        self.args.effort = "max"
-        request, _ = self.prepare()
-        with patch.object(pane, "binary", side_effect=lambda name: name):
-            _, environment = pane.launch_command(request)
-        agent = json.loads(environment["OPENCODE_CONFIG_CONTENT"])["agent"]["chunk-worker"]
-        self.assertEqual(agent["variant"], "max")
-        self.args.model, self.args.cli, self.args.output_dir = "custom-model", "agy", self.root / "output-agy-xhigh"
-        self.args.effort = "xhigh"
-        request, _ = self.prepare()
-        with patch.object(pane, "binary", side_effect=lambda name: name):
-            command, _ = pane.launch_command(request)
-            self.assertEqual(command[command.index("--effort") + 1], "xhigh")
-        self.args.effort, self.args.output_dir = "minimal", self.root / "output-agy-invalid"
-        with self.assertRaises(ValueError):
-            pane.prepare(self.args)
-        self.assertFalse(self.args.output_dir.exists())
-        self.args.cli, self.args.effort, self.args.output_dir = "claude", "high", self.root / "output-claude"
-        request, _ = self.prepare()
-        with patch.object(pane, "binary", side_effect=lambda name: name):
-            command, _ = pane.launch_command(request)
-            self.assertEqual(command[command.index("--effort") + 1], "high")
-
-    def test_models_json_effort_applies_unless_effort_is_given(self):
-        self.args.model, self.args.role = "codex:light", "review"
-        self.args.workdir = self.root / "project"
-        self.args.workdir.mkdir()
-        with patch.dict(pane.MODELS, {"codex": {"light": {"model": "gpt-test", "effort": "max"}}}):
-            request, _ = self.prepare()
-            self.assertEqual((request["model_id"], request["effort"]), ("gpt-test", "max"))
-            self.args.effort, self.args.output_dir = "low", self.root / "output-explicit"
-            request, _ = self.prepare()
-            self.assertEqual(request["effort"], "low")
-
-    def test_custom_opencode_model_and_review_permissions(self):
-        self.args.cli, self.args.model, self.args.role = "opencode", "provider/specific", "review"
-        self.args.workdir = self.root / "project"
-        self.args.workdir.mkdir()
-        request, _ = self.prepare()
-        with patch.object(pane, "binary", side_effect=lambda name: name):
-            command, env = pane.launch_command(request)
-        config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
-        agent = config["agent"]["chunk-worker"]
-        self.assertEqual(config["model"], "provider/specific")
-        self.assertEqual(agent["model"], "provider/specific")
-        self.assertEqual(agent["permission"]["edit"], "allow")
-        self.assertEqual(agent["permission"]["bash"]["*"], "ask")
-        self.assertNotIn("--auto", command)
-
+    def test_model_resolution_and_missing_binary_do_not_silently_substitute(self):
+        with patch.object(pane, "MODELS", {"codex": {"test": {"model": "gpt-test", "effort": "max"}}}):
+            self.assertEqual(pane.model_selection("codex:test"), ("codex", "gpt-test", "max"))
+            self.assertEqual(pane.model_selection("gpt-test", "codex"), ("codex", "gpt-test", "max"))
+            self.assertEqual(pane.model_selection("custom", "codex"), ("codex", "custom", None))
+        self.binary.side_effect = ValueError("missing")
+        with self.assertRaisesRegex(ValueError, "missing"):
+            pane.launch_command(self.options())
+        self.binary.assert_called_once_with("codex")
     def test_codex_trust_is_added_for_session_and_removed_after(self):
         config = self.root / "config.toml"
         original = 'model = "m"\n\n[projects."/other"]\ntrust_level = "trusted"\n'
@@ -338,12 +182,6 @@ class PaneTests(unittest.TestCase):
                     file.write('\n[tui]\nstatus_line_use_colors = true\n')
         self.assertEqual(config.read_text(), original + '\n[tui]\nstatus_line_use_colors = true\n')
         self.assertEqual(config.stat().st_mode & 0o777, 0o600)
-
-    def test_missing_binary_does_not_fallback(self):
-        request, _ = self.prepare()
-        with patch.object(pane, "binary", side_effect=ValueError("missing")):
-            with self.assertRaises(ValueError):
-                pane.launch_command(request)
 
 
 if __name__ == "__main__":

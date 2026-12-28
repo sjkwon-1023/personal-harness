@@ -54,19 +54,14 @@ sync_codex_agents() {
 	printf '갱신: %s\n' "$file"
 }
 
-# Codex sandbox에서는 mast가 터미널을 열지 못해 [HARNESS-DONE] 회신이 사라지므로 finish만 sandbox 밖에서 자동 실행한다.
-# request.json의 helper는 pane-role.py의 실제 경로라서 링크 대신 이 워크트리 경로로 규칙 파일을 만든다.
-# default.rules는 Codex가 "항상 허용" 승인을 기록하는 파일이라 건드리지 않는다.
-sync_codex_rules() {
+# 이전 설치기가 만든 단일 규칙만 거둔다. 사용자 규칙이나 심볼릭 링크는 그대로 둔다.
+remove_legacy_codex_rule() {
 	local file="$HOME/.codex/rules/personal-harness.rules"
-	mkdir -p "$(dirname "$file")"
-	printf 'prefix_rule(pattern=["python3", "%s", "finish"], decision="allow")\n' "$REPO/pane/pane-role.py" >"$file.tmp"
-	if [ -f "$file" ] && cmp -s "$file.tmp" "$file"; then
-		rm "$file.tmp"
-		return 0
+	if [ -f "$file" ] && [ ! -L "$file" ] &&
+		printf 'prefix_rule(pattern=["python3", "%s", "finish"], decision="allow")\n' "$REPO/pane/pane-role.py" | cmp -s - "$file"; then
+		rm "$file"
+		printf '삭제: %s\n' "$file"
 	fi
-	mv "$file.tmp" "$file"
-	printf '갱신: %s\n' "$file"
 }
 
 # OpenCode는 disable-model-invocation을 모르므로, 명시 호출 전용 스킬은 skill 권한을 ask로 두어 자동 호출을 막는다.
@@ -104,7 +99,7 @@ if missing:
 PY
 }
 
-# Antigravity CLI 기존 사용자 설정을 보존하면서 위임 helper 권한·사용량 표시·상태줄 기본값을 병합한다.
+# Antigravity CLI의 기존 설정을 보존하면서 사용량 표시·상태줄 기본값을 병합한다.
 sync_agy_settings() {
 	python3 - "$REPO/pane/pane-role.py" "$HOME/.gemini/antigravity-cli/settings.json" <<'PY'
 import json
@@ -123,28 +118,14 @@ if not isinstance(config, dict):
 
 changes = []
 
-allow_rules = [
-    f"command(python3 {helper} ack)",
-    f"command(python3 {helper} finish)",
-]
 permissions = config.get("permissions")
-if permissions is None:
-    permissions = {}
-    config["permissions"] = permissions
-if isinstance(permissions, dict):
-    allow = permissions.get("allow")
-    if allow is None:
-        allow = []
-        permissions["allow"] = allow
-    if isinstance(allow, list):
-        missing = [rule for rule in allow_rules if rule not in allow]
-        if missing:
-            allow.extend(missing)
-            changes.append("permissions.allow")
-    else:
-        print(f"건너뜀: {path}의 permissions.allow가 배열이 아니어서 권한 규칙을 추가하지 않았습니다.", file=sys.stderr)
-else:
-    print(f"건너뜀: {path}의 permissions가 객체가 아니어서 권한 규칙을 추가하지 않았습니다.", file=sys.stderr)
+if isinstance(permissions, dict) and isinstance(permissions.get("allow"), list):
+    legacy = (f"command(python3 {helper} ack)", f"command(python3 {helper} finish)")
+    allow = permissions["allow"]
+    kept = [rule for rule in allow if rule not in legacy]
+    if kept != allow:
+        permissions["allow"] = kept
+        changes.append("permissions.allow")
 
 indicators = config.get("usageIndicators")
 if indicators is None or indicators == []:
@@ -200,7 +181,7 @@ if [ -d "$HOME/.claude" ]; then
 fi
 if [ -d "$HOME/.codex" ]; then
 	sync_codex_agents
-	sync_codex_rules
+	remove_legacy_codex_rule
 	link_skills skills "$HOME/.codex/skills"
 fi
 if [ -d "$HOME/.config/opencode" ]; then

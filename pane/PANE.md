@@ -1,45 +1,29 @@
-# mast pane 위임 절차
+# Mast pane 협업
 
-dispatch-plan, review-plan, peer-review가 다른 pane의 외부 모델에게 계획·구현·검수를 맡길 때 따르는 절차다.
-위임받는 세션은 같은 폴더의 `PROTOCOL.md`를 따른다.
+메인이 작업과 승인 범위를 관리한다. 대화는 `mast` 스킬과 [전송 규칙](PROTOCOL.md)을 따른다. 모든 `mast` 명령과 새 세션 시작은 sandbox 밖에서 실행한다.
 
-## 규칙
+## 새 세션 시작
 
-- 외부 역할은 화면에 보이는 새 대화형 세션으로 실행한다. `codex exec`, `claude -p` 같은 headless 실행, 이전 세션 resume·fork, CLI 내장 서브에이전트로 바꾸지 않는다.
-- 사용자가 지정한 CLI·모델·effort·pane이 `routing.json` 기본값보다 우선한다. 지정한 모델이 없거나 실패하면 보고하고 다른 모델로 대체하지 않는다.
-- 사용자가 지정했거나 이 작업용으로 확인한 빈 shell pane에만 보낸다. 다른 작업의 세션은 종료하지 않는다.
-- 전송 후 요청과 상태를 실행 기록에 남기고 턴을 끝낸다. `[HARNESS-DONE]` 회신이 오면 이어가고, 기다리는 동안 상태 조회·재전송을 하지 않는다.
-- `sent`(전송 시도), `launched`(CLI 시작), `received`(수신 확인), `reported`(결과 보고)는 모두 메인의 승인이 아니다. mast의 exit 0도 전달을 보장하지 않는다. 회신이 없거나 결과가 비어 있으면 실패로 보고, 실제 pane과 `status.json`을 한 번 확인한 뒤 사용자에게 알린다.
-- 결과는 `result.md`, 실제 diff, 게이트 로그로 인수한다. findings는 코드로 직접 대조해 채택·기각 근거를 남긴다.
-
-## 요청 보내기
-
-브리프와 실행 기록은 작업 워크트리 루트의 `docs/agent-worklog/<task-id>/`에 둔다.
-첫 기록을 쓰기 전에 상위 폴더까지 만들고, `docs/agent-worklog/.gitignore`가 없으면 내용이 `*`인 파일을 만든다.
-실행 기록은 변경 검토·코드 해시·커밋에서 제외한다. 단계별 결과 폴더는 `prepare`가 만든다.
-
-`mast id`, `mast ls`로 대상 pane ID를 확인하고 요청을 만든 뒤 보낸다.
-Codex가 결과 디렉터리를 cwd로 쓰는 역할은 helper가 세션 동안만 `~/.codex/config.toml`에 trust 항목을 넣고 종료 시 지운다. 계획·검수 역할은 역할 지침에 따라 프로젝트 코드를 수정하지 않는다. helper는 프로젝트 파일 쓰기를 별도로 차단하지 않는다.
+1. `mast id`, `mast ls`로 메인과 대상 탭을 확인한다. 사용자가 지정했거나 이 작업용으로 확보한 빈 셸만 쓴다. 이미 맡긴 작업의 후속 질문은 아래의 직접 대화로 보낸다.
+2. 작업 워크트리의 `docs/agent-worklog/<task-id>/`에 브리프를 둔다. 첫 기록 전에 `docs/agent-worklog/.gitignore`가 없으면 내용이 `*`인 파일을 만든다. 실행 기록은 변경 검토와 코드 해시, 커밋에서 제외한다.
+3. 브리프에 사용자 원문과 후속 요구를 순서대로 옮기고, 역할과 범위, 필요한 자료, 완료 조건을 적는다. 검수자에게 메인이 기대하는 결론을 알려주지 않는다.
+4. 워크트리 루트에서 한 번 실행한다. 아래의 탭 번호와 작업명은 예시다. 다른 경로에서 실행하면 `--workdir`로 루트를 지정한다.
 
 ```bash
-H=~/.config/coding-harness/pane/pane-role.py
-python3 $H prepare --role <역할> --model <cli>:<등급> --target-tab <ID> \
-  --workdir /abs/worktree --brief /abs/worktree/docs/agent-worklog/<task-id>/brief.md --output-dir /abs/worktree/docs/agent-worklog/<task-id>/<단계>
-python3 $H send --request /abs/worktree/docs/agent-worklog/<task-id>/<단계>/request.json
+D=docs/agent-worklog/search
+python3 ~/.config/coding-harness/pane/pane-role.py \
+  --target-tab 42 --role review --model codex:top \
+  --brief "$D/brief.md" --output-dir "$D/review-1"
 ```
 
-- `--model`: `codex:top`처럼 `<cli>:<등급>`으로 준다. 등급별 모델 ID는 레포 루트 `models.json`에만 있다. 목록에 없는 모델은 `--cli claude|codex|opencode|agy`와 그 CLI의 정확한 모델 ID를 준다.
-- `--effort`: 선택. 생략하면 `models.json`에 정한 effort를 쓴다.
-- 계획·검수 역할은 프로젝트 안에서 위 기록 경로의 단계별 폴더에만 결과를 쓴다.
-- 브리프에 메인의 평가나 기대하는 결론은 넣지 않는다.
-- 브리프의 원문 요구는 사용자 메시지를 요약하거나 고쳐 쓰지 않고 그대로 옮긴다. 이후 사용자가 바꾸거나 더한 요구도 순서대로 함께 넣는다.
+- `--role`은 `plan`, `plan-review`, `research`, `worker`, `review` 중 하나다. 사용자 지정 CLI·모델·effort·탭이 우선이다. 등급은 `models.json`에서 찾고, 다른 모델은 `--cli`와 정확한 `--model`을 쓴다. `--effort`는 지정했을 때만 기본값을 덮어쓴다.
+- 시작기는 빈 셸을 확인한 뒤 새 단계 폴더에 브리프를 복사하고 대화형 CLI를 띄우는 명령을 보낸다. 작업자는 워크트리에서, 나머지는 단계 폴더에서 시작한다. Codex가 단계 폴더에서 시작할 때만 해당 폴더의 trust를 세션 동안 설정한다.
+- 새 세션을 이전 대화의 resume·fork, 비대화형 실행, 내장 서브에이전트로 대체하지 않는다. 시작 실패 시 다른 모델을 임의로 고르지 않는다.
 
-## 세션 닫기
+## 직접 대화와 인수
 
-보고가 끝난 세션을 닫아야 같은 pane에 새 요청을 보낼 수 있다. 보고되지 않은 세션에는 `/exit`나 새 명령을 보내지 않는다.
-
-```bash
-python3 ~/.config/coding-harness/pane/pane-role.py close --request /abs/.../request.json
-```
-
-`mast ls`에서 그 pane의 `COMMAND`가 `-`(빈 shell)로 돌아온 것을 확인한 뒤 새 요청을 보낸다.
+- `mast ls`에 시작기인 `python3`만 보이거나 명령이 잘리면 담당 탭의 실행 프로세스와 단계 경로를 대조한다. 수신 CLI를 확인한 뒤 전송 방식을 고른다.
+- 메인과 담당자가 `mast send`로 질문과 답변, 수정 요청, 완료·차단 사유를 직접 주고받는다. 같은 범위의 보완은 같은 세션에서 이어간다. 독립 계획 검증과 최종 검수는 매번 새 세션을 쓴다.
+- 회신을 기다릴 때는 무엇을 기다리는지 알리고 턴을 끝낸다. 폴링하거나 자동 재전송하지 않는다. 회신이 누락된 경우 재개할 때 탭과 결과 파일을 한 번 확인한다. 확인할 수 없으면 사용자에게 알린다.
+- 회신의 탭과 작업·단계를 진행 기록과 대조한다. 질문이면 필요한 정보만 답한다. 완료 보고는 해당 단계의 `result.md`, 실제 변경과 검증 로그로 확인한 뒤 메인이 인수한다. 결과가 없거나 비었거나 작업이 막혔으면 다음 단계로 넘어가지 않는다.
+- 작업이 끝나고 탭을 비워야 할 때만 `mast ls`와 `ps -ww -eo pid,args`에서 해당 CLI와 단계 경로를 확인하고 `mast send '#<탭번호>' '/exit'`을 보낸다. 다른 작업이거나 소유권이 불분명하면 보내지 않는다. 재사용 전에 빈 셸로 돌아왔는지 확인한다.

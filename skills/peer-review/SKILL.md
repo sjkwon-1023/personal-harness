@@ -11,11 +11,11 @@ description: 사용자가 옆 mast pane의 다른 모델에게 계획이나 변�
 1. 원문 요구, 리뷰 종류(계획/변경), 대상과 범위, 실제 diff나 계획 경로, 관련 지침과 검증 결과를 브리프 파일에 적는다.
    실행 기록은 작업 워크트리 루트의 `docs/agent-worklog/<task-id>/`에 둔다.
 2. 기본은 새 세션이다. `~/.config/coding-harness/pane/PANE.md` 절차로 변경은 `--role review`, 계획은 `--role plan-review`로 보낸다.
-3. 사용자가 이미 열린 세션의 맥락을 유지하라고 했을 때만 `[REVIEW]` 경로를 쓴다. 파일 본문은 보내지 않고 한 줄만 보낸다.
+3. 사용자가 이미 열린 세션의 맥락을 유지하라고 했을 때만 그 탭에 직접 요청한다. `~/.config/coding-harness/pane/PROTOCOL.md`의 전송 형식으로 아래 내용을 한 줄로 보낸다.
 
-   ```bash
-   mast send '#<대상>' '[REVIEW] 리뷰 요청. 프로토콜: ~/.config/coding-harness/skills/peer-review/REVIEW-PROTOCOL.md · brief: <절대경로> · findings: <절대경로> · 회신탭: #<내 ID>'
+   ```text
+   [#<내탭> 작업/단계] ~/.config/coding-harness/skills/peer-review/REVIEW-PROTOCOL.md에 따라 <브리프 절대경로>를 검토하고 <결과 절대경로>에 기록한 뒤 이 탭으로 회신해주세요.
    ```
 
 요청을 보낸 뒤 턴을 끝낸다. 회신이 오면 비어 있지 않은 결과 파일을 확인하고 findings의 근거를 직접 대조한다.
-`[HARNESS]`와 `[REVIEW]` 형식을 섞지 않고, 리뷰 완료를 구현 승인으로 받아들이지 않는다.
+리뷰 완료를 구현 승인으로 받아들이지 않는다.

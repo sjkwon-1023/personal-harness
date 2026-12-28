@@ -14,7 +14,7 @@ description: 지금까지의 맥락과 다음에 해야 할 일을 새 코딩 �
   1차 자료로 쓰고 경로를 프롬프트에 넣는다.
 - 필요하면 `git status`, `git diff --stat`, 관련 파일 정도만 가볍게 확인한다. 코드를 바꾸거나 파괴적 명령을 실행하지 않는다.
 - dispatch-plan 진행 중이면 `~/.config/coding-harness/skills/dispatch-plan/chunks.md`의 재개 항목을 넣고,
-  새 세션이 그 재개 절차로 이어가도록 지시한다. `sent`·`received`·`reported`만으로 청크를 인수했다고 쓰지 않는다.
+  새 세션이 그 재개 절차로 이어가도록 지시한다. 담당 탭의 완료 회신과 메인의 인수 판정을 구분한다.
 
 ## 출력
 
