@@ -8,7 +8,8 @@ disable-model-invocation: true
 
 메인은 이 스킬을 호출한 현재 세션이다. 오케스트레이션을 다른 CLI로 넘기지 않는다.
 계획만 요청했으면 계획까지만 하고, 이미 승인된 실행은 다시 묻지 않는다.
-외부 모델 위임은 `~/.config/coding-harness/pane/PANE.md`를 따른다.
+새 세션은 `~/.config/coding-harness/pane/PANE.md`에 따라 시작한다. 이후 질문·답변·수정 요청·완료 보고는 `mast` 스킬과 `~/.config/coding-harness/pane/PROTOCOL.md`에 따라 `mast send`로 직접 주고받는다.
+같은 단계의 보완은 기존 담당 탭에서 이어간다. 독립 검증과 최종 검수에는 새 세션을 사용한다.
 
 ## 메인의 책임
 
@@ -34,7 +35,7 @@ disable-model-invocation: true
 2. 실행 가능한 전체 계획이 없으면 `~/.config/coding-harness/skills/review-plan/SKILL.md`를 수행한다.
    계획이 이미 있으면 다시 쓰지 않고 요구 대응, 의존성, 소유 파일, 계약, 완료 조건, 검증 명령의 누락만 확인한다.
    `hard`는 계획이 이미 있어도 구현 전에 review-plan의 계획 검증을 받는다.
-3. 구현이 승인됐으면 같은 폴더의 `chunks.md`에 따라 청크를 순서대로 맡기고 하나씩 인수한다.
+3. 구현이 승인됐으면 이 스킬의 `chunks.md`에 따라 청크를 순서대로 맡긴다. 회신을 실제 변경과 대조해 인수하고 `progress.md`에 남긴다.
 4. 모든 청크를 인수하면 메인이 통합 게이트를 직접 실행한 뒤 최종 검수를 받는다.
 5. findings를 실제 코드로 확인하고, 고쳤다면 관련 게이트와 영향받은 검수를 새 세션으로 다시 받는다.
    마지막 수정 이후 필수 게이트와 검수가 모두 통과해야 전역 규칙에 따라 커밋·push·PR을 진행한다.

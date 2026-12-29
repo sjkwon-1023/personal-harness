@@ -5,7 +5,7 @@
       "mode": "primary",
       "permission": {
         "task": "deny",
-        "skill": "deny",
+        "skill": {"*": "deny", "mast": "allow"},
         "question": "deny",
         "external_directory": "ask",
         "edit": "allow",

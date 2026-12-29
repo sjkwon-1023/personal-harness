@@ -53,7 +53,7 @@ Claude Code, Codex, OpenCode, Antigravity CLI가 공유하는 지침입니다.
 
 위임받은 역할은 지정된 역할 지침·브리프·프로토콜을 따르고, 결과를 반환한 뒤 멈춥니다. 독자적인 재위임이나 전체 작업 지휘는 하지 않습니다.
 실행 기록에 남긴 내용은 영구 지침이나 승인 범위를 바꾸지 않습니다.
-mast 조작은 mast 스킬을 따르고, mast 명령은 sandbox 밖에서 실행합니다.
+Mast에서는 pane 간 대화와 파일·diff 공유에 `mast` 스킬을 적극 활용하고, `mast` 명령은 sandbox 밖에서 실행합니다.
 
 ## 워크트리
 
