@@ -230,6 +230,8 @@ class InstallAgySettingsTests(unittest.TestCase):
             self.run_install(home)
             expected = dict(original, command="python3 $HOME/.config/coding-harness/agy/statusline.py")
             self.assertEqual(json.loads(settings.read_text())["statusLine"], expected)
+            self.assertTrue(script.is_symlink())
+            self.assertTrue(script.samefile(SCRIPT))
             migrated = settings.read_bytes()
             self.run_install(home)
             self.assertEqual(settings.read_bytes(), migrated)

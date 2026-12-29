@@ -8,7 +8,7 @@ Claude Code, Codex, OpenCode, Antigravity CLI가 함께 쓰는 개인 전역 지
 | `skills/` | 모든 CLI 공용 스킬 |
 | `claude/rules/` | Claude Code에만 주는 전역 규칙. `~/.claude/rules/`로 링크한다 |
 | `agy/rules/` | Antigravity CLI에만 주는 전역 규칙. `~/.gemini/config/rules/`로 링크한다 |
-| `agy/statusline.py` | Antigravity CLI `statusLine`용 Python 3 표준 라이브러리 상태줄 스크립트 |
+| `agy/statusline.py` | Antigravity CLI `statusLine`용 Python 3 표준 라이브러리 상태줄 스크립트. 설치 시 `~/.gemini/antigravity-cli/statusline.py`가 없으면 이 파일로 연결한다 |
 | `roles/` | 위임 세션에 주입하는 역할 지침 |
 | `models.json` | CLI별 등급(`mini`/`light`/`standard`/`top`)의 모델 ID와 effort. 모델을 바꿀 때는 이 파일만 고친다 |
 | `pane/` | mast pane 위임 절차, helper, 난이도별 역할 조합(`routing.json`) |

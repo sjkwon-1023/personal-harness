@@ -215,6 +215,10 @@ if [ -d "$HOME/.gemini/antigravity-cli" ]; then
 		link "$HARNESS/agy/rules/$(basename "$rule")" "$HOME/.gemini/config/rules/$(basename "$rule")"
 	done
 	sync_agy_settings
+	legacy_script="$HOME/.gemini/antigravity-cli/statusline.py"
+	if [ ! -e "$legacy_script" ] && [ ! -L "$legacy_script" ]; then
+		link "$HARNESS/agy/statusline.py" "$legacy_script"
+	fi
 fi
 link_skills skills "$HOME/.agents/skills"
 
