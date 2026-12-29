@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Antigravity CLI 커스텀 상태줄 렌더러.
+"""Antigravity CLI statusLine 렌더러.
 
-agy가 stdin으로 전달하는 세션 상태 JSON에서 모델·경로·실행 모드·쿼터(5h/weekly)를
-한 줄로 조합해 출력한다.
+agy가 stdin으로 전달하는 세션 상태 JSON에서 경로, 승인 모드, 모델/에포트,
+5시간·주간 한도, 컨텍스트 잔여량을 한 줄로 조합해 출력한다.
 """
 
 import json
@@ -19,22 +19,8 @@ MODE_LABELS = {
 }
 
 
-def format_model(model):
-    if not isinstance(model, dict):
-        return None
-    name = (model.get("display_name") or model.get("id") or "").strip()
-    if not name:
-        return None
-    effort = model.get("effort")
-    if isinstance(effort, dict):
-        effort = effort.get("level")
-    if isinstance(effort, str) and effort.strip():
-        effort_label = effort.strip().lower()
-        # agy display_name에 "Gemini 4 Neon (High)"처럼 괄호로 effort가 붙어 있어 중복 표기를 피한다.
-        suffix = re.compile(rf"\s*\({re.escape(effort_label)}\)\s*$", re.IGNORECASE)
-        base = suffix.sub("", name).strip()
-        return f"{base} {effort_label}"
-    return name
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def format_cwd(data, home):
@@ -44,6 +30,8 @@ def format_cwd(data, home):
         path = workspace.get("current_dir") or ""
     if not path:
         path = data.get("cwd") or ""
+    if not isinstance(path, str):
+        return None
     path = path.strip()
     if not path:
         return None
@@ -60,8 +48,29 @@ def format_cwd(data, home):
 
 def format_mode(data):
     raw = data.get("cycle_mode")
+    # 기본 Ask 모드에서는 agy가 cycle_mode 키를 생략하므로 인증 완료 이후의 생략은 Ask로 본다.
+    if raw is None and data.get("agent_state") == "authenticating":
+        return None
     key = raw.strip() if isinstance(raw, str) else ""
     return MODE_LABELS.get(key, key)
+
+
+def format_model(model):
+    if not isinstance(model, dict):
+        return None
+    name = (model.get("display_name") or model.get("id") or "").strip()
+    if not name:
+        return None
+    effort = model.get("effort")
+    if isinstance(effort, dict):
+        effort = effort.get("level")
+    if isinstance(effort, str) and effort.strip():
+        effort_label = effort.strip().lower()
+        # agy의 display_name은 "Gemini Neon (High)"처럼 괄호로 effort를 포함하므로 중복 표기를 제거한다.
+        suffix = re.compile(rf"\s*\({re.escape(effort_label)}\)\s*$", re.IGNORECASE)
+        base = suffix.sub("", name).strip()
+        return f"{base} {effort_label}"
+    return name
 
 
 def preferred_quota_prefixes(model):
@@ -72,28 +81,27 @@ def preferred_quota_prefixes(model):
     return ("gemini", "3p")
 
 
-def pick_quota_fraction(quota, prefixes, suffixes):
-    candidates = [f"{prefix}-{suffix}" for prefix in prefixes for suffix in suffixes]
-    for key in candidates:
-        bucket = quota.get(key)
-        fraction = extract_fraction(bucket)
-        if fraction is not None:
-            return fraction
-    for key, bucket in quota.items():
-        if any(key.endswith(f"-{suffix}") for suffix in suffixes):
-            fraction = extract_fraction(bucket)
-            if fraction is not None:
-                return fraction
-    return None
-
-
 def extract_fraction(bucket):
     if not isinstance(bucket, dict) or bucket.get("disabled"):
         return None
     fraction = bucket.get("remaining_fraction")
-    if isinstance(fraction, bool) or not isinstance(fraction, (int, float)):
+    if not is_number(fraction):
         return None
     return max(0.0, min(1.0, float(fraction)))
+
+
+def pick_quota_fraction(quota, prefixes, suffixes):
+    for prefix in prefixes:
+        for suffix in suffixes:
+            fraction = extract_fraction(quota.get(f"{prefix}-{suffix}"))
+            if fraction is not None:
+                return fraction
+    for key, bucket in quota.items():
+        if isinstance(key, str) and any(key.endswith(f"-{suffix}") for suffix in suffixes):
+            fraction = extract_fraction(bucket)
+            if fraction is not None:
+                return fraction
+    return None
 
 
 def format_quota(data):
@@ -105,9 +113,28 @@ def format_quota(data):
     for label, suffixes in (("5h", ("5h",)), ("weekly", ("weekly", "7d"))):
         fraction = pick_quota_fraction(quota, prefixes, suffixes)
         if fraction is not None:
-            pct = round(fraction * 100)
-            parts.append(f"{label} {pct}% left")
+            parts.append(f"{label} {round(fraction * 100)}% left")
     return parts
+
+
+def format_context(data):
+    window = data.get("context_window")
+    if not isinstance(window, dict):
+        return None
+    # 모델 로드 전 초기 프레임은 context_window_size=0, remaining_percentage=0으로 오므로 표시하지 않는다.
+    if "context_window_size" in window:
+        size = window.get("context_window_size")
+        if not is_number(size) or size <= 0:
+            return None
+    remaining = window.get("remaining_percentage")
+    if is_number(remaining):
+        pct = round(max(0.0, min(100.0, float(remaining))))
+        return f"ctx {pct}% left"
+    used = window.get("used_percentage")
+    if is_number(used):
+        pct = round(max(0.0, min(100.0, 100.0 - float(used))))
+        return f"ctx {pct}% left"
+    return None
 
 
 def render(data, home=None):
@@ -116,14 +143,19 @@ def render(data, home=None):
     if home is None:
         home = os.path.expanduser("~")
     parts = []
-    model = format_model(data.get("model"))
-    if model:
-        parts.append(model)
     cwd = format_cwd(data, home)
     if cwd:
         parts.append(cwd)
-    parts.append(format_mode(data))
+    mode = format_mode(data)
+    if mode:
+        parts.append(mode)
+    model = format_model(data.get("model"))
+    if model:
+        parts.append(model)
     parts.extend(format_quota(data))
+    context = format_context(data)
+    if context:
+        parts.append(context)
     return " · ".join(parts)
 
 

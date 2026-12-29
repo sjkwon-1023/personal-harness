@@ -152,7 +152,8 @@ def prepare(args):
         raise ValueError("작업 디렉터리와 비어 있지 않은 브리프 파일이 필요합니다")
     output = args.output_dir.resolve()
     if role != "worker" and (output == workdir or workdir in output.parents):
-        raise ValueError("계획·검수 결과 디렉터리는 프로젝트 밖이어야 합니다")
+        if output.parent.parent != workdir / "docs" / "agent-worklog":
+            raise ValueError("프로젝트 내 계획·검수 결과는 docs/agent-worklog/<task-id>/<단계>에만 저장할 수 있습니다")
     role_source = Path(__file__).resolve().parents[1] / "roles" / ROLE_FILES[role]
     role_prompt = role_source.read_text()
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
@@ -189,6 +190,7 @@ def launch_command(request):
     cli = request["cli"]
     worker = request["role"] == "worker"
     cwd = request["workdir"] if worker else request["output_dir"]
+    added_dir = request["output_dir"] if worker else request["workdir"]
     effort = request.get("effort")
     if cli == "opencode":
         config = json.loads(environment.get("OPENCODE_CONFIG_CONTENT", "{}"))
@@ -205,7 +207,6 @@ def launch_command(request):
             "*": "ask", request["output_dir"] + "/*": "allow",
             str(Path(request["protocol"]).parent) + "/*": "allow"}
         if not worker:
-            agent["permission"]["edit"] = {"*": "deny", request["output_dir"] + "/*": "allow"}
             agent["permission"]["bash"]["*"] = "ask"
         config["model"] = config["small_model"] = request["model_id"]
         # OpenCode v2 TUI는 --model/--agent를 받지 않으므로 기본 에이전트로 지정한다.
@@ -220,35 +221,29 @@ def launch_command(request):
         command = [binary("codex"), "--model", request["model_id"], "--cd", cwd,
                    "--sandbox", "workspace-write", "-c", "features.multi_agent=false",
                    "-c", "notify=[]"]
-        if worker:
-            command.extend(["--add-dir", request["output_dir"]])
+        command.extend(["--add-dir", added_dir])
         if effort:
             command.extend(["-c", "model_reasoning_effort=" + json.dumps(effort)])
         command.append(prompt)
     elif cli == "claude":
         command = [binary("claude"), "--model", request["model_id"],
                    "--tools", "Bash,Read,Write,Edit,Grep,Glob,WebSearch,WebFetch"]
-        if not worker:
-            command.extend(["--add-dir", request["workdir"]])
-        else:
-            command.extend(["--add-dir", request["output_dir"]])
+        command.extend(["--add-dir", added_dir])
         if effort:
             command.extend(["--effort", effort])
         command.extend(["--", prompt])
     elif cli == "agy":
-        # ack는 sandbox 안에서, finish(mast send)는 sandbox 밖에서 자동 허용하고,
-        # 읽기 전용 역할은 --add-dir로 추가한 workdir에 대한 파일 쓰기를 거부한다.
         allow = [f"command(python3 {request['helper']} ack)",
-                 f"unsandboxed(python3 {request['helper']} finish)"]
+                 f"command(python3 {request['helper']} finish)"]
         permissions = {"allow": allow}
         if not worker:
             allow.append(f"write_file({request['output_dir']})")
-            permissions["deny"] = [f"write_file({request['workdir']})"]
+        settings = {"permissions": permissions,
+                    "trustedWorkspaces": list(dict.fromkeys((cwd, added_dir)))}
         command = [binary("agy"), "--model", request["model_id"],
-                   "--add-dir", request["output_dir"] if worker else request["workdir"],
-                   "--settings", json.dumps({"permissions": permissions}, ensure_ascii=False)]
-        if worker:
-            command.extend(["--mode", "accept-edits"])
+                   "--mode", "auto",
+                   "--add-dir", added_dir,
+                   "--settings", json.dumps(settings, ensure_ascii=False)]
         if effort:
             command.extend(["--effort", effort])
         command.extend(["--prompt-interactive", prompt])

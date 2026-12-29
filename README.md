@@ -8,7 +8,7 @@ Claude Code, Codex, OpenCode, Antigravity CLI가 함께 쓰는 개인 전역 지
 | `skills/` | 모든 CLI 공용 스킬 |
 | `claude/rules/` | Claude Code에만 주는 전역 규칙. `~/.claude/rules/`로 링크한다 |
 | `agy/rules/` | Antigravity CLI에만 주는 전역 규칙. `~/.gemini/config/rules/`로 링크한다 |
-| `agy/statusline.py` | Antigravity CLI 커스텀 상태줄 스크립트. `~/.gemini/antigravity-cli/statusline.py`로 링크한다 |
+| `agy/statusline.py` | Antigravity CLI `statusLine`용 Python 3 표준 라이브러리 상태줄 스크립트. 설치 시 `~/.gemini/antigravity-cli/statusline.py`가 없으면 이 파일로 연결한다 |
 | `roles/` | 위임 세션에 주입하는 역할 지침 |
 | `models.json` | CLI별 등급(`mini`/`light`/`standard`/`top`)의 모델 ID와 effort. 모델을 바꿀 때는 이 파일만 고친다 |
 | `pane/` | mast pane 위임 절차, helper, 난이도별 역할 조합(`routing.json`) |
@@ -33,11 +33,12 @@ git -C .bare worktree add ../main main
 `install.sh`는 다음을 한다. 링크가 아닌 파일이 이미 있으면 덮어쓰지 않고 알린다.
 
 - `~/.config/coding-harness`를 이 워크트리로 링크한다. 지침과 스킬은 이 경로를 기준으로 서로를 가리킨다.
-- 설치된 CLI마다 전역 지침 파일과 스킬 폴더를 링크한다. Claude Code에는 `claude/rules/`, Antigravity CLI에는 `agy/rules/`의 규칙 파일과 `agy/statusline.py`도 링크한다(상태줄 적용은 `agy`에서 `/statusline ~/.gemini/antigravity-cli/statusline.py` 실행).
+- 설치된 CLI마다 전역 지침 파일과 스킬 폴더를 링크한다. Claude Code에는 `claude/rules/`, Antigravity CLI에는 `agy/rules/`의 규칙 파일도 링크한다.
 - `~/.codex/AGENTS.md`는 mast 관리 블록을 유지한 복사본으로 갱신한다.
 - `~/.codex/rules/personal-harness.rules`에 `pane-role.py finish` 허용 규칙을 만들어, Codex sandbox가 `[HARNESS-DONE]` 회신을 막지 않게 한다.
 - `agents/sync.py`로 CLI별 서브에이전트 파일을 만든다.
 - OpenCode는 `disable-model-invocation`을 지키지 않으므로, 이 값이 `true`인 스킬을 OpenCode 설정의 `permission.skill`에 `ask`로 넣는다.
+- `~/.gemini/antigravity-cli`가 있으면 기존 `settings.json`을 보존하면서 `pane-role.py`의 `ack`/`finish` `command(...)` 허용 규칙, 기본 `usageIndicators`(`context`, `quota`, `reset`), 상태줄 설정을 병합한다. `statusLine.command`가 비어 있거나 이전 경로인 `~/.gemini/antigravity-cli/statusline.py`의 파일이 사라졌으면 하네스의 `agy/statusline.py`를 사용한다.
 - `~/.local/bin/new-worktree`를 링크하고 PATH와 CLI 설치 여부를 확인한다.
 
 ## 업데이트
@@ -48,4 +49,4 @@ git -C .bare worktree add ../main main
 ## 레포에 두지 않는 것
 
 인증 정보, `~/.claude/settings.json`·`~/.codex/config.toml` 같은 컴퓨터별 설정, mast가 설치하는 스킬과 훅,
-claude.ai에서 동기화되는 스킬, 실행 기록(각 레포의 `.bare/harness-runs/`).
+claude.ai에서 동기화되는 스킬, 실행 기록(각 워크트리의 `docs/agent-worklog/`).
